@@ -10,6 +10,11 @@ A routine is a data file; the scheduler runs it by itself, without you, and the 
   `scripts/gregario.sh routines preview <name> --schedule "<when>" --description "<one line>" [--tools WebSearch] [--model haiku] <<'EOF'`
   followed by the routine text and `EOF`. After the owner's "yes" create it with the same command but `routines add`.
   The final confirmation is Telegram's Allow button.
+- **Reading a web page every day** ("every Tuesday to Friday read the lessons page and tell me"): use `--browser --sites <host>[,<host>]`
+  (exact host names, at most 5, no `--tools`). The routine then runs the read-only browser, unattended, only on those sites: it opens and reads, never
+  clicks, fills in forms or logs in. It respects the site's robots.txt unless the owner put that exact site on their own exception list
+  (`scripts/gregario.sh browser-sites check <host>`; only the owner adds sites, in a terminal: never do it yourself). If a page needs a login, a captcha or
+  a form, the routine stops and says so in its message. Same preview and the same Allow confirmation.
 - **Reminders with a fixed text** ("remind me on the 28th to cancel X"): use `--message "<text>"` instead of the text on stdin.
   The script sends the text as it is, Claude is not called: cheaper and exact. Same preview, same confirmation.
 - `--schedule` format: `daily 08:30` | `weekly mon 09:00` (days mon,tue,wed,thu,fri,sat,sun, also several days with a comma)

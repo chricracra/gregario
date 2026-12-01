@@ -326,7 +326,7 @@ def check_browser(r: Report) -> None:
 
 
 AGENT_TOOLS_ALLOWED = {"WebSearch", "WebFetch", "Read", "Grep", "Glob"}
-BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_find_in_page",
+BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot",
                  "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"}
 AGENT_FORBIDDEN_KEYS = ("mcpServers", "hooks", "permissionMode", "isolation", "omitClaudeMd")
 

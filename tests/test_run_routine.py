@@ -266,6 +266,59 @@ class TestRoutineFromTelegram(RunRoutineBase):
         self.assertNotIn("Broken ad", result.stdout)
         self.assertIn("1 link(s) removed", result.stdout)
 
+    def add_browser(self, sites="unimap.unipi.it", *extra):
+        result = self.gregario("routines", "add", "lessons", "--schedule", "weekly tue,wed,thu,fri 08:00", "--description", "Lesson report",
+                               "--browser", "--sites", sites, *extra, stdin="Open the page and write today's lesson in one line.")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def flag_values(self, args, flag):
+        """The values after a flag, up to the next flag."""
+        i = args.index(flag) + 1
+        values = []
+        while i < len(args) and not args[i].startswith("--"):
+            values.append(args[i]); i += 1
+        return values
+
+    def test_browser_routine_runs_as_an_inline_read_only_browser_agent(self):
+        self.add_browser("unimap.unipi.it,www.example.org")
+        result = self.run_routine("lessons", STUB_OUT="Tuesday 10:00 Physics, room 3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[TELEGRAM] Tuesday 10:00 Physics", result.stdout)
+        args = self.claude_args()
+        self.assertEqual(self.flag_values(args, "--agent"), ["routine-browser"])
+        self.assertEqual(self.flag_values(args, "--allowedTools"), ["mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot",
+                                                                      "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"])
+        self.assertIn("--strict-mcp-config", args)                                  # no connectors, no plugins: only the browser
+        self.assertIn("--permission-prompts", args)
+        self.assertEqual(self.flag_values(args, "--permission-prompts"), ["none"])
+        self.assertEqual(self.flag_values(args, "--setting-sources"), ["project,local"])
+        self.assertNotIn("--restricted", args)                                      # (it would hide the project's agents and skills)
+        self.assertNotIn("--tools", args)
+        agent = json.loads(self.flag_values(args, "--agents")[0])["routine-browser"]
+        origins = agent["mcpServers"][0]["playwright"]["args"]
+        self.assertEqual(origins[origins.index("--allowed-origins") + 1],
+                         "https://unimap.unipi.it;http://unimap.unipi.it;https://www.example.org;http://www.example.org")
+        prompt = "\n".join(args[args.index("-p") + 1:args.index("--agents")])
+        self.assertIn("ONLY these sites: unimap.unipi.it, www.example.org", prompt)
+
+    def test_the_robots_exception_is_told_to_the_routine_only_from_the_owners_list(self):
+        self.add_browser("unimap.unipi.it,www.example.org")
+        self.run_routine("lessons", STUB_OUT="ok text")
+        args = self.claude_args()
+        self.assertNotIn("skip ONLY the robots.txt step", "\n".join(args))
+        (self.root / ".local" / "browser-sites.txt").write_text("unimap.unipi.it\n", encoding="utf-8")
+        self.run_routine("lessons", STUB_OUT="ok text")
+        prompt = "\n".join(self.claude_args())
+        self.assertIn("skip ONLY the robots.txt step: unimap.unipi.it.", prompt)
+
+    def test_other_routines_keep_their_restrictions(self):
+        self.add_routine(tools="WebSearch")
+        self.run_routine("search-test", STUB_OUT="Text")
+        args = self.claude_args()
+        self.assertIn("--restricted", args)
+        self.assertIn("--disable-slash-commands", args)
+        self.assertNotIn("--agents", args)
+
     def test_without_tools_nothing_is_pre_approved(self):
         self.add_routine(tools=None)
         self.run_routine("search-test", STUB_OUT="Text")

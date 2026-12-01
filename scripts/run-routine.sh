@@ -85,7 +85,7 @@ failure_reason() {  # usage: failure_reason <exit-code> <file-with-claude-errors
   local code="$1" errs
   errs="$(tr '[:upper:]' '[:lower:]' < "$2" 2>/dev/null | tail -n 30)"
   if [ "$code" -eq 142 ]; then
-    echo "timed out: claude did not answer within 4 minutes"
+    echo "timed out: claude did not answer in time"
   elif grep -qE 'not logged in|please run /login|invalid api key|unauthorized|authentication|oauth|login expired|401' <<<"$errs"; then
     echo "the Claude login has expired or is missing: open claude on the computer and run /login"
   elif grep -qE 'rate limit|usage limit|limit reached|too many requests|overloaded|quota|429|529' <<<"$errs"; then
@@ -163,13 +163,25 @@ else
   tool_args=(--tools "")
   # shellcheck disable=SC2206
   if [ -n "$tools" ]; then tool_args=(--tools "${tools// /,}" --allowedTools $tools); fi
+  run_args=(--restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none
+            --no-session-persistence --disable-slash-commands --effort low --model "$model" --output-format text)
+  limit=240          # seconds (perl alarm: macOS has no "timeout")
+  # A browser routine runs as an inline read-only browser agent: only its 4 browser tools (pre-approved, nothing else), an isolated
+  # in-memory profile, and the routine's own sites as the only trusted origins. No other MCP server is loaded.
+  browser="no"
+  [ "$DYNAMIC" -eq 1 ] && browser="$("$GREG" routine-meta "$NAME" browser 2>/dev/null || echo no)"
+  if [ "$browser" = "yes" ]; then
+    browser_agent="$("$GREG" routine-meta "$NAME" browser-agent)"
+    read -r -a browser_tools <<<"$tools"
+    export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+    run_args=(--agents "$browser_agent" --agent routine-browser --setting-sources project,local --strict-mcp-config
+              --allowedTools "${browser_tools[@]}" --permission-prompts none --no-session-persistence --effort low --model "$model" --output-format text)
+    limit=420
+  fi
 
   log "starting routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
   set +e
-  # perl alarm = 4-minute limit (macOS has no "timeout")
-  msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$prompt" \
-    --restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none \
-    --no-session-persistence --disable-slash-commands --effort low --model "$model" --output-format text 2>"$errfile")"
+  msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' "$limit" "$CLAUDE_BIN" -p "$prompt" "${run_args[@]}" 2>"$errfile" </dev/null)"
   status=$?
   set -e
   cat "$errfile" >> "$LOG"

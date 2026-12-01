@@ -17,7 +17,6 @@
       "mcp__plugin_telegram_telegram__edit_message",
       "mcp__playwright__browser_navigate",
       "mcp__playwright__browser_snapshot",
-      "mcp__playwright__browser_find_in_page",
       "mcp__playwright__browser_wait_for",
       "mcp__playwright__browser_take_screenshot",
       "mcp__playwright__browser_close",

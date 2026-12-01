@@ -759,6 +759,84 @@ class TestBrowserSites(Base):
         self.assertEqual(self.run_cmd("browser-sites", "remove", "nope.example.org")[0], 1)
 
 
+class TestBrowserRoutine(Base):
+    TASK = "Open the page and write today's lesson in one line."
+    BROWSER_TOOLS = ["mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"]
+
+    def add(self, ident="lessons", *extra, action="add", prompt=None):
+        return self.run_cmd("routines", action, ident, "--schedule", "weekly tue,wed,thu,fri 08:00", "--description", "Lesson report", *extra,
+                            stdin=self.TASK if prompt is None else prompt)
+
+    def test_create_list_show(self):
+        rc, out, _ = self.add("lessons", "--browser", "--sites", "unimap.unipi.it,www.example.org")
+        self.assertEqual(rc, 0)
+        self.assertIn("Tools: browser, read-only", out)
+        self.assertIn("only on: unimap.unipi.it, www.example.org", out)
+        self.assertIn("[browser: unimap.unipi.it, www.example.org]", self.run_cmd("routines", "list")[1])
+        self.assertEqual(self.run_cmd("routine-meta", "lessons", "browser")[1].strip(), "yes")
+        self.assertEqual(self.run_cmd("routine-meta", "lessons", "tools")[1].split(), self.BROWSER_TOOLS)
+        self.assertEqual(self.g.get_routine("lessons")["tools"], [])
+        self.add("plain", action="add")
+        self.assertEqual(self.run_cmd("routine-meta", "plain", "browser")[1].strip(), "no")
+
+    def test_the_prompt_names_the_sites_and_the_exception_only_comes_from_the_owners_list(self):
+        self.add("lessons", "--browser", "--sites", "unimap.unipi.it,www.example.org")
+        prompt = self.run_cmd("routine-meta", "lessons", "prompt")[1]
+        self.assertIn("ONLY these sites: unimap.unipi.it, www.example.org", prompt)
+        self.assertIn("never try to get around it", prompt)
+        self.assertNotIn("skip ONLY the robots.txt step", prompt)                  # nothing allowed yet
+        (self.root / ".local").mkdir(exist_ok=True)
+        (self.root / ".local" / "browser-sites.txt").write_text("unimap.unipi.it\nsomething-else.org\n", encoding="utf-8")
+        prompt = self.run_cmd("routine-meta", "lessons", "prompt")[1]
+        self.assertIn("skip ONLY the robots.txt step: unimap.unipi.it.", prompt)   # only the routine's site that the owner allowed
+        self.assertNotIn("something-else.org", prompt)
+
+    def test_inline_agent_is_read_only_isolated_and_limited_to_the_sites(self):
+        self.add("lessons", "--browser", "--sites", "unimap.unipi.it", "--model", "haiku")
+        agent = json.loads(self.run_cmd("routine-meta", "lessons", "browser-agent")[1])["routine-browser"]
+        self.assertEqual(agent["tools"], self.BROWSER_TOOLS)
+        self.assertEqual(agent["model"], "haiku")
+        self.assertEqual(agent["skills"], ["visit-site"])
+        args = agent["mcpServers"][0]["playwright"]["args"]
+        self.assertIn("--isolated", args)                                          # in-memory profile: nothing saved, no clash with the bot's browser
+        self.assertNotIn("--user-data-dir", args)
+        self.assertEqual(args[args.index("--allowed-origins") + 1], "https://unimap.unipi.it;http://unimap.unipi.it")
+        self.assertIn("--headless", args)
+        self.assertIn("./playwright-mcp.config.json", args)                         # the block list of banks and payments stays in force
+
+    def test_refusals(self):
+        cases = [
+            (("--browser",), "needs 1 to 5 sites"),
+            (("--browser", "--sites", "a.example.org,b.example.org,c.example.org,d.example.org,e.example.org,f.example.org"), "needs 1 to 5 sites"),
+            (("--browser", "--sites", "www.linkedin.com"), "permanent block list"),
+            (("--browser", "--sites", "192.168.1.10"), "addresses of computers"),
+            (("--browser", "--sites", "localhost"), "not a valid site name"),
+            (("--browser", "--sites", "www.example.org", "--tools", "WebSearch"), "only the browser tools"),
+            (("--sites", "www.example.org"), "only goes with --browser"),
+        ]
+        for extra, expected in cases:
+            with self.subTest(extra=extra):
+                rc, _, err = self.add("lessons", *extra)
+                self.assertEqual(rc, 2, extra)
+                self.assertIn(expected, err)
+        rc, _, err = self.run_cmd("routines", "add", "note", "--schedule", "monthly 28 09:00", "--description", "A reminder", "--message", "Cancel it",
+                                  "--browser", "--sites", "www.example.org")
+        self.assertEqual((rc, "fixed message" in err), (2, True))
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_edit(self):
+        self.add("lessons", "--browser", "--sites", "www.example.org")
+        rc, out, _ = self.run_cmd("routines", "edit", "lessons", "--sites", "www.example.org,www.example.com")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.g.get_routine("lessons")["sites"], ["www.example.org", "www.example.com"])
+        self.assertEqual(self.run_cmd("routines", "edit", "lessons", "--sites", "www.linkedin.com")[0], 2)
+        self.assertEqual(self.run_cmd("routines", "edit", "lessons", "--tools", "WebSearch")[0], 2)
+        self.add("plain")
+        rc, _, err = self.run_cmd("routines", "edit", "plain", "--browser", "--sites", "www.example.org")
+        self.assertEqual(rc, 2)
+        self.assertIn("not a browser routine", err)
+
+
 class TestAgents(Base):
     INSTR = "You find public information on the web and summarize it briefly, with the sources. Never invent anything."
 

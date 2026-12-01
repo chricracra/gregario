@@ -537,6 +537,9 @@ ROUTINES_MAX_TOTAL = 20
 ROUTINE_TOOLS_ALLOWED = ("WebSearch",)
 ROUTINE_MODELS_ALLOWED = ("sonnet", "haiku")      # haiku is cheaper and enough for short, simple texts
 ROUTINE_DEFAULT_MODEL = "sonnet"
+ROUTINE_BROWSER_TOOLS = ("mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot",
+                         "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close")   # the same read-only tools as the browser subagent
+ROUTINE_BROWSER_SITES_MAX = 5
 SYSTEM_ROUTINES_MODEL = {"morning": "haiku"}      # the good-morning message is a few friendly lines
 PROMPT_MIN, PROMPT_MAX = 10, 4000
 MESSAGE_MIN, MESSAGE_MAX = 3, 1000          # a "fixed message" routine: the script sends this text, claude is never called
@@ -912,6 +915,8 @@ def routine_summary(r: dict, title: str) -> str:
     lines = [title + ": " + r["id"], "When: " + describe_schedule(parsed), "What: " + r["description"],
              "Tools: " + (", ".join(r["tools"]) if r["tools"] else "none (it only writes a text)"),
              "Model: " + r.get("model", ROUTINE_DEFAULT_MODEL)]
+    if r.get("browser"):
+        lines[3] = "Tools: browser, read-only (open and read pages; no clicks, no forms, no login), only on: " + ", ".join(r["sites"])
     if r.get("agent"):
         lines.append("Subagent: " + r["agent"] + " (its instructions are added to the routine; the tools stay the routine's)")
     if r.get("kind") == "fixed":
@@ -931,7 +936,7 @@ def read_prompt_from_stdin():
     return sys.stdin.read().strip()
 
 
-def validate_routine_fields(ident, schedule, description, tools, prompt, model=None, message=None, agent=None):
+def validate_routine_fields(ident, schedule, description, tools, prompt, model=None, message=None, agent=None, browser=False, sites=None):
     """Returns (routine, error). With `message` the routine is a fixed message: no prompt, no tools, no model."""
     if not ROUTINE_ID_RE.match(ident or ""):
         return None, "Invalid name: use lowercase letters, numbers and hyphens (2-31 characters), for example part-time-jobs."
@@ -948,6 +953,21 @@ def validate_routine_fields(ident, schedule, description, tools, prompt, model=N
     for tool in tools:
         if tool not in ROUTINE_TOOLS_ALLOWED:
             return None, "Tool not allowed: %s. Allowed: %s." % (tool, ", ".join(ROUTINE_TOOLS_ALLOWED))
+    sites = [normalize_host(s) for s in (sites or [])]
+    if browser:
+        if tools:
+            return None, "A browser routine uses only the browser tools (read-only): do not pass --tools."
+        if message is not None or (agent or "").strip().lower() not in ("", "none", "-"):
+            return None, "A browser routine cannot be a fixed message or use a subagent."
+        sites = list(dict.fromkeys(sites))
+        if not 1 <= len(sites) <= ROUTINE_BROWSER_SITES_MAX:
+            return None, "A browser routine needs 1 to %d sites with --sites (exact host names, for example www.example.org)." % ROUTINE_BROWSER_SITES_MAX
+        for site in sites:
+            problem = host_problem(site)
+            if problem:
+                return None, "Site %s: %s." % (site, problem)
+    elif sites:
+        return None, "--sites only goes with --browser."
     agent = (agent or "").strip().lower()
     if agent in ("none", "-"):
         agent = ""
@@ -986,6 +1006,9 @@ def validate_routine_fields(ident, schedule, description, tools, prompt, model=N
     fields = {"id": ident, "description": description, "schedule": schedule_text(parsed), "tools": tools, "model": model, "prompt": prompt}
     if agent:
         fields["agent"] = agent
+    if browser:
+        fields["browser"] = True
+        fields["sites"] = sites
     return fields, None
 
 
@@ -1001,7 +1024,7 @@ def cmd_routines(args) -> int:
             print("No routines created from Telegram.")
         for r in routines:
             parsed = parse_schedule(r["schedule"])
-            print("• %s - %s%s%s - %s" % (r["id"], describe_schedule(parsed), " [fixed message]" if r.get("kind") == "fixed" else "",
+            print("• %s - %s%s%s - %s" % (r["id"], describe_schedule(parsed), " [fixed message]" if r.get("kind") == "fixed" else (" [browser: %s]" % ", ".join(r["sites"]) if r.get("browser") else ""),
                                           "" if r.get("enabled", True) else " (disabled)", r["description"]))
         if routines:
             print("Active: %d of %d." % (sum(1 for r in routines if r.get("enabled", True)), ROUTINES_MAX_ACTIVE))
@@ -1055,6 +1078,11 @@ def cmd_routines(args) -> int:
             tools = split_tools(args.tools) if args.tools is not None else existing["tools"]
             model = args.model or existing.get("model", ROUTINE_DEFAULT_MODEL)
             agent = args.agent if args.agent is not None else existing.get("agent", "")
+            browser = bool(existing.get("browser"))
+            sites = split_tools(args.sites) if args.sites is not None else existing.get("sites", [])
+            if args.browser and not browser:
+                print("Routine %s is not a browser routine: remove it and add it again with --browser --sites." % ident, file=sys.stderr)
+                return 2
             prompt = existing["prompt"]
             fixed = existing.get("kind") == "fixed"
             message = (args.message if args.message is not None else existing.get("message")) if fixed else None
@@ -1081,8 +1109,9 @@ def cmd_routines(args) -> int:
                     return 2
             schedule, description, tools, model = args.schedule, args.description, split_tools(args.tools), args.model
             agent = args.agent
+            browser, sites = bool(args.browser), split_tools(args.sites)
 
-        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt, model, message, agent)
+        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt, model, message, agent, browser, sites)
         if error:
             print(error, file=sys.stderr)
             return 2
@@ -1109,6 +1138,37 @@ def cmd_routines(args) -> int:
         return 0
 
 
+def browser_note(r: dict) -> str:
+    """What a browser routine is told about the sites; the robots.txt note comes only from the owner's own list."""
+    if not r.get("browser"):
+        return ""
+    sites = r["sites"]
+    note = ("\n\nBrowser: you may open ONLY these sites: %s. If a page needs a login, a captcha or any form, stop and say so in your message; "
+            "never try to get around it." % ", ".join(sites))
+    allowed = [s for s in sites if s in allowed_hosts() and host_problem(s) is None]
+    if allowed:
+        note += " The owner allowed these exact sites to skip ONLY the robots.txt step: %s." % ", ".join(allowed)
+    return note
+
+
+def routine_browser_agent(r: dict) -> dict:
+    """The inline subagent (for claude --agents) that runs a browser routine: read-only tools, an isolated in-memory profile,
+    and the sites of the routine as the only trusted origins (Playwright documents this as a limit, not a security boundary)."""
+    info = parse_agent_file(root() / ".claude" / "agents" / "browser.md") or {"body": "You read public web pages, read-only."}
+    origins = ";".join(origin for site in r["sites"] for origin in ("https://" + site, "http://" + site))
+    return {"routine-browser": {
+        "description": "Reads the pages of a routine (read-only).",
+        "prompt": info["body"],
+        "tools": list(ROUTINE_BROWSER_TOOLS),
+        "model": r.get("model", ROUTINE_DEFAULT_MODEL),
+        "skills": ["visit-site"],
+        "mcpServers": [{"playwright": {"type": "stdio", "command": "node",
+                                       "args": ["./node_modules/@playwright/mcp/cli.js", "--config", "./playwright-mcp.config.json", "--browser", "chromium",
+                                                "--headless", "--isolated", "--allowed-origins", origins, "--output-dir", "./.local/browser-output"],
+                                       "env": {"PLAYWRIGHT_BROWSERS_PATH": "./.local/browsers"}}}],
+    }}
+
+
 def cmd_routine_meta(args) -> int:
     """Used by run-routine.sh: prints the full text (with the rules) or the tools of a routine."""
     if args.field == "model" and args.id in SYSTEM_ROUTINES:
@@ -1117,6 +1177,12 @@ def cmd_routine_meta(args) -> int:
     r = get_routine(args.id)
     if not r:
         return 1
+    if args.field == "browser":
+        print("yes" if r.get("browser") else "no")
+        return 0
+    if args.field == "browser-agent":
+        print(json.dumps(routine_browser_agent(r)))
+        return 0
     if args.field == "prompt":
         specialist = ""
         if r.get("agent"):
@@ -1126,7 +1192,7 @@ def cmd_routine_meta(args) -> int:
                 print("The subagent %s of this routine is missing or disabled." % r["agent"], file=sys.stderr)
                 return 3
             specialist = "\n\nSpecialist instructions (subagent %s):\n%s" % (r["agent"], info["body"])
-        print(ROUTINE_PREAMBLE + specialist + "\n\nRoutine task:\n" + r["prompt"])
+        print(ROUTINE_PREAMBLE + specialist + browser_note(r) + "\n\nRoutine task:\n" + r["prompt"])
     elif args.field == "model":
         print(r.get("model", ROUTINE_DEFAULT_MODEL))
     elif args.field == "kind":
@@ -1134,7 +1200,7 @@ def cmd_routine_meta(args) -> int:
     elif args.field == "message":
         print(r.get("message", ""))
     else:
-        print(" ".join(r.get("tools", [])))
+        print(" ".join(ROUTINE_BROWSER_TOOLS if r.get("browser") else r.get("tools", [])))
     return 0
 
 
@@ -1711,11 +1777,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", default=None, help="sonnet (default) or haiku")
     p.add_argument("--agent", default=None, help="one of your active subagents (its instructions are added to the routine), or none")
     p.add_argument("--message", default=None, help="fixed message: the script sends this text, Claude is not used")
+    p.add_argument("--browser", action="store_true", help="the routine reads web pages with the read-only browser, only on the sites given with --sites")
+    p.add_argument("--sites", default=None, help="exact host names the browser routine may open (comma separated)")
     p.add_argument("--prompt-stdin", action="store_true")
     p.set_defaults(func=cmd_routines)
     p = sub.add_parser("routine-meta", help="(internal) text or tools of a routine")
     p.add_argument("id")
-    p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message"])
+    p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message", "browser", "browser-agent"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
     sub.add_parser("new", help="starts a new conversation of the bot (forgets the chat history, keeps memory)").set_defaults(func=cmd_new)

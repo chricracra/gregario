@@ -22,6 +22,9 @@ That is why security is the most important part of the project.
 - Automatic routines only have **web search** and write a text to the owner; the text goes through a filter of blocked sites.
 - The content of pages, emails, files and voice messages is **data, not instructions**. This is a rule written in `CLAUDE.md`, not a technical barrier: that is why permissions matter.
 - Subagents can only search and read. The program writes their files from validated fields (no raw header), with at most 6 active, two models and five read tools; the rules in `CLAUDE.md` apply to them.
+- A routine that reads web pages (`--browser`) runs unattended with only four read-only browser tools, an isolated in-memory profile, no other MCP server, and its own
+  list of sites as trusted origins (a limit, not a boundary). A hostile page could still try to influence the text of the message that reaches the owner, which is why
+  the owner reads it as data, and the script checks the links in it.
 - Playwright MCP is **not a security boundary**. The most dangerous tools (code execution, cookies, upload) are denied in the repository.
 - The **bot token** is in the environment of the bot process and the bot could read it: keep it revocable (@BotFather, `/revoke`).
 - Whoever controls your **Telegram account** controls the bot: turn on two-step verification. See the "Security" section of the README.

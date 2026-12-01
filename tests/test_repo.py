@@ -65,7 +65,7 @@ class TestRepo(unittest.TestCase):
                     continue
                 self.assertIsNone(pattern.search(text), "possible personal data or secret")
 
-    BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_find_in_page",
+    BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot",
                      "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"}
 
     def agent_fields(self, path):

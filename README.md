@@ -121,7 +121,12 @@ you choose or create your own, without touching the code.
 You define them in plain words ("every Monday at 9 do X"): the bot shows you the routine, you confirm, it saves it. The limits are in the **code**, not only in the instructions:
 - at most **5 active routines**, and never more often than **once an hour**;
 - allowed schedules: `daily 08:30`, `weekly mon,thu 09:00`, `monthly 1 09:00`, `hourly 15` (computer or server time);
-- a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, browser, email, forms, job applications;
+- a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, email, forms, job applications. It can also **read
+  the pages of the sites you list** with the read-only browser (`--browser --sites <site>`, next point);
+- a **browser routine** (`--browser --sites www.example.org`, up to 5 sites) opens and reads pages, unattended: no clicks, no forms, no login (if a page needs one,
+  it stops and says so). It uses an isolated in-memory browser profile (nothing is saved, no clash with the bot's own browser), no connectors, the block list of
+  banks and payments, and only your sites as trusted origins (Playwright says this is a limit, not a security boundary, and it does not cover redirects).
+  It respects `robots.txt` unless you made the exception for that exact site;
 - a routine can name one of your subagents (`--agent <name>`): its instructions are added to the routine, whose tools stay web search only;
 - a routine uses the `sonnet` model, or `haiku` for short simple texts (`--model haiku`; the good-morning routine uses it);
 - a reminder with a **fixed text** ("remind me on the 28th to cancel X", `--message "<text>"`) is sent by the script without calling Claude at all;
@@ -287,7 +292,7 @@ the good-morning routine on `haiku`, and reminders with a fixed text that no lon
   (you retype the name to confirm; the bot cannot do it, and every use is logged in `.local/logs/browser-sites.log`). Remove it with `browser-sites remove`.
   The exception skips only the `robots.txt` step: the site's own terms and your account's rules still apply to you and the risk is yours; login, forms and
   captchas stay forbidden, and the browser does **not** pretend to be a person (no spoofed identity, no anti-detection tricks). It applies when you ask the
-  bot in chat; routines cannot use the browser.
+  bot in chat, and to browser routines for the sites they list.
 - The flag `--disable-blink-features=AutomationControlled`, which Playwright MCP adds by default to hide automation,
   is turned off in `playwright-mcp.config.json`.
 
