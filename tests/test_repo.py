@@ -211,7 +211,8 @@ class TestRepo(unittest.TestCase):
                        "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
                        "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
                        "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
-                       "the rules in this file still apply", "Never add sites to that list yourself", "browser-sites check"):
+                       "the rules in this file still apply", "Never add sites to that list yourself", "browser-sites check",
+                       "offer once to set a reminder", "offer once per topic", "never for health, religion, politics, sexuality or money"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

@@ -14,3 +14,7 @@ The memory is a small local file, already loaded in your context. It is managed 
   Use them to personalize your answers.
 - Do not save passwords, PINs, cards, IBANs, tax IDs, tokens or data of other people (the program refuses them anyway).
 - Never edit the memory file directly.
+- **Interests.** When the owner shows a recurring interest or preference (they mention it again, or with enthusiasm), you may offer once per topic:
+  "you seem interested in X, should I remember it?". Save only after their "yes" and the Allow button, with a short sentence like "Interested in X".
+  Never offer for health, religion, politics, sexuality or money, and never save an interest on your own. With a few interests saved, you may offer a
+  weekly "news for you" routine (see the routines skill).
