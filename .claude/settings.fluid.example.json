@@ -1,5 +1,5 @@
 {
-  "_commento": "ESEMPIO di profilo 'fluido'. Copia le parti che vuoi in .claude/settings.local.json (ignorato da git), mai in settings.json. Pre-approva solo cose di sola lettura o precise. I connettori del tuo account claude.ai sono visibili al bot: nega quelli che non vuoi che usi (nomi come mcp__claude_ai_<Nome>__*). Il deny vince sempre sull'allow.",
+  "_comment": "EXAMPLE of a 'relaxed' profile. Copy the parts you want into .claude/settings.local.json (ignored by git), never into settings.json. Pre-approve only read-only or precise things. The connectors of your claude.ai account are visible to the bot: deny the ones you do not want it to use (names like mcp__claude_ai_<Name>__*). Deny always wins over allow.",
   "permissions": {
     "allow": [
       "Bash(date)",
