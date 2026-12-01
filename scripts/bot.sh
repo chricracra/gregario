@@ -11,6 +11,12 @@ cd "$ROOT"
 # shellcheck source=lib-env.sh
 source "$ROOT/scripts/lib-env.sh"
 
+# A bot restarted from inside another Claude Code session (the /new command, the scheduler) inherits that session's variables
+# and would take itself for a child session: it would then NOT start the Telegram plugin and stay deaf. Start from a clean state.
+for name in $(compgen -e); do
+  case "$name" in CLAUDECODE|CLAUDE_CODE_*|CLAUDE_PID|CLAUDE_EFFORT|GREGARIO_BOT) unset "$name" ;; esac
+done
+
 # Only the normal Claude Code login (personal account): discards API keys and long-lived tokens,
 # so the API is never billed by mistake and no login token ends up in the environment.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN

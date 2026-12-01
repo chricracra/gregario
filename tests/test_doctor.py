@@ -33,6 +33,7 @@ class DoctorBase(unittest.TestCase):
         self.bin = Path(self.tmp.name) / "bin"
         self.bin.mkdir()
         for name, body in {"node": 'echo "v22.1.0"', "bun": "echo 1.4.5", "curl": "exit 0", "perl": "exit 0",
+                           "ps": '[ -n "${STUB_NO_PLUGIN_PROCESS:-}" ] || echo "bun run --cwd /home/u/.claude/plugins/cache/claude-plugins-official/telegram/0.0.7 start"',
                            "tmux": 'exit "${STUB_TMUX_RC:-0}"', "claude": None}.items():
             script = self.bin / name
             script.write_text(CLAUDE_STUB if name == "claude" else "#!/usr/bin/env bash\n%s\n" % body, encoding="utf-8")
@@ -216,6 +217,11 @@ class TestDoctor(DoctorBase):
         self.assertWarning(self.doctor(), "the periodic check seems stopped")
         (self.root / ".local/state/tick.json").unlink()
         self.assertWarning(self.doctor(), "the periodic routine check is not active")
+
+    def test_bot_running_but_the_telegram_plugin_is_not(self):
+        """After a restart from inside another Claude Code session the bot was up but deaf: the doctor must say so."""
+        self.assertIn("the Telegram plugin is running", self.doctor().stdout)
+        self.assertWarning(self.doctor(STUB_NO_PLUGIN_PROCESS="1"), "the bot is running but the Telegram plugin is not")
 
     def test_bot_off(self):
         self.assertWarning(self.doctor(STUB_TMUX_RC="1"), "the bot is not running")

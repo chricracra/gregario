@@ -364,6 +364,12 @@ def check_running(r: Report) -> None:
         code, _ = run(["tmux", "has-session", "-t", "gregario"])
         if code == 0:
             r.add("ok", "the bot is running (tmux session 'gregario')")
+            _c, procs = run(["ps", "-axo", "command"])
+            if "claude-plugins-official/telegram" in procs and "bun" in procs:
+                r.add("ok", "the Telegram plugin is running: the bot can hear you")
+            else:
+                r.add("warn", "the bot is running but the Telegram plugin is not: it cannot hear you (messages wait on Telegram)",
+                      "restart it: scripts/stop.sh && scripts/start.sh")
         else:
             r.add("warn", "the bot is not running", "scripts/start.sh")
     tick, error = load_json(ROOT / ".local" / "state" / "tick.json")
