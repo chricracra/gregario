@@ -12,14 +12,30 @@ permissions:
 
 jobs:
   test:
-    name: shellcheck and tests
-    runs-on: ubuntu-latest
+    # The same tests on the three platforms the project supports. Runners are free for public repositories.
+    name: tests (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false                    # a failure on one platform must not hide the results of the others
+      matrix:
+        include:
+          - { name: "Linux x86_64",        os: ubuntu-latest,    shellcheck: true }
+          - { name: "Linux ARM64 (24.04)", os: ubuntu-24.04-arm, shellcheck: false }
+          - { name: "Linux ARM64 (22.04)", os: ubuntu-22.04-arm, shellcheck: false }   # same Ubuntu and Python as Oracle's usual images
+          - { name: "macOS (Apple Silicon)", os: macos-latest,   shellcheck: false }
     steps:
       # Action pinned by commit hash (v7.0.1), not by tag
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Show the platform
+        run: |
+          uname -sm
+          python3 --version
+          bash --version | head -1
+          git --version
       - name: shellcheck on all scripts
+        if: matrix.shellcheck
         run: shellcheck -x -P scripts scripts/*.sh deploy/*.sh .githooks/pre-commit tests/run.sh
       - name: Automatic tests
         run: python3 -m unittest discover -s tests -v

@@ -135,6 +135,16 @@ class TestRepo(unittest.TestCase):
         self.assertEqual([f for f in images if f.lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".gif", ".ico"))], [],
                          "the project has no logos: if you add one, do not use third-party trademarks")
 
+    def test_ci_runs_on_the_supported_platforms(self):
+        """The CI must run the tests on Linux x86_64, Linux ARM64 and macOS, and its actions must stay pinned by commit hash."""
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for runner in ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"):
+            with self.subTest(runner=runner):
+                self.assertIn(runner, ci)
+        for line in ci.splitlines():
+            if "uses:" in line:
+                self.assertRegex(line, r"@[0-9a-f]{40}", "action not pinned by commit hash: " + line.strip())
+
     def test_gitignore_protects_local_data(self):
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         for entry in (".env", ".local/", ".claude/settings.local.json", ".claude/skills/u-*/", "node_modules/"):
