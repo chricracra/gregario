@@ -3,6 +3,7 @@
 A personal assistant for **one person's personal use**, inspired by xAI's Grok Bot.
 You write to it on Telegram and Claude Code (the official program, signed in with your own account) answers. It can also work on its own
 with a few light scheduled routines, which you can ask for in plain words.
+It runs on macOS and Linux. On Windows only through WSL2, and that is **not verified** yet (see [Windows](#windows-through-wsl2-not-verified)).
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
@@ -58,7 +59,7 @@ flowchart LR
 
 ## Requirements
 macOS or Linux (also Ubuntu ARM64), Node.js 20+, Python 3.9+, Bun, tmux, Claude Code with a login, a Telegram bot created with @BotFather.
-For development: git and gitleaks. Windows is not supported.
+For development: git and gitleaks. Windows is not supported natively (see [Windows](#windows-through-wsl2-not-verified)).
 
 ## Installation
 **The easy way:** `scripts/setup.sh` (guided, can be re-run; `--dry-run` shows what it would do without doing anything).
@@ -86,6 +87,16 @@ scripts/install-launchd.sh install          # the 8 o'clock routine
 scripts/install-launchd.sh install tick     # every-5-minutes check of the routines created from Telegram
 ```
 On Linux: `deploy/install-cron.sh` installs both. Other commands: `run`, `status`, `uninstall` (launchd) and `remove` (cron).
+
+### Windows (through WSL2, not verified)
+Gregario does not run natively on Windows: its scripts need Bash and `tmux`, and the routines need cron or launchd.
+On Windows 10 or 11 you can try the **Linux version inside WSL2** (Windows Subsystem for Linux). This path is **not verified**: nobody has run it yet.
+If you try it, please open an issue with the result, good or bad.
+1. In PowerShell as administrator: `wsl --install -d Ubuntu`, restart if asked, and create the Linux user.
+2. Open the Ubuntu terminal and work **only inside the Linux home** (for example `~/gregario`), not in `/mnt/c/...`: it is faster and it keeps file permissions (`chmod 600 .env` does nothing on the Windows disk).
+3. Install the programs: `sudo apt-get update && sudo apt-get install -y git curl unzip tmux python3 python3-venv xz-utils ca-certificates`,
+   then `deploy/setup-oracle.sh` (despite its name it is generic Ubuntu: it installs Node.js and Bun in your home and warns on x86_64) and continue with the steps above.
+4. WSL may stop the Linux system when no terminal is open, so the bot and the routines may stop with it. Check this on your own PC before relying on it.
 
 ## Routines created from Telegram
 You define them in plain words ("every Monday at 9 do X"): the bot shows you the routine, you confirm, it saves it. The limits are in the **code**, not only in the instructions:
