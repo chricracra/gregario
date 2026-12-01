@@ -94,6 +94,14 @@ class TestResult(RunRoutineBase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("not found", result.stderr)
 
+    def model_of_last_call(self):
+        args = self.claude_args()
+        return args[args.index("--model") + 1]
+
+    def test_morning_uses_haiku(self):
+        self.run_routine(STUB_OUT="Hello")
+        self.assertEqual(self.model_of_last_call(), "haiku")
+
     def test_morning_without_tools(self):
         self.run_routine(STUB_OUT="Hello")
         args = self.claude_args()
@@ -201,6 +209,16 @@ class TestRoutineFromTelegram(RunRoutineBase):
         self.assertIn("automatic routine", prompt)
         self.assertIn("Search the web for a curiosity", prompt)
         self.assertIn("do not search for or cite LinkedIn, Indeed", prompt)
+
+    def test_telegram_routine_uses_sonnet_unless_told_otherwise(self):
+        self.add_routine()
+        self.run_routine("search-test", STUB_OUT="Text")
+        args = self.claude_args()
+        self.assertEqual(args[args.index("--model") + 1], "sonnet")
+        self.gregario("routines", "edit", "search-test", "--model", "haiku")
+        self.run_routine("search-test", STUB_OUT="Text")
+        args = self.claude_args()
+        self.assertEqual(args[args.index("--model") + 1], "haiku")
 
     def test_without_tools_nothing_is_pre_approved(self):
         self.add_routine(tools=None)

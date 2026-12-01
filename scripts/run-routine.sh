@@ -137,6 +137,9 @@ if [ "$DYNAMIC" -eq 1 ]; then
 else
   base_prompt="$(cat "$PROMPT_FILE")"; tools=""
 fi
+# Model: sonnet by default, haiku for simple texts (the good-morning routine); chosen per routine in the routine file
+model="$("$GREG" routine-meta "$NAME" model 2>/dev/null || true)"
+[[ "$model" =~ ^(sonnet|haiku)$ ]] || model="sonnet"
 prompt="$base_prompt"$'\n\n'"Current date and time: $(LC_ALL=C date '+%A %-d %B %Y, %H:%M')"
 # Optional language of the message (GREGARIO_LANGUAGE in .env, for example "Italian"): letters, spaces and hyphens only.
 language="$(read_env_var GREGARIO_LANGUAGE || true)"
@@ -151,7 +154,7 @@ set +e
 # perl alarm = 4-minute limit (macOS has no "timeout")
 msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$prompt" \
   --restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none \
-  --no-session-persistence --disable-slash-commands --effort low --output-format text 2>"$errfile")"
+  --no-session-persistence --disable-slash-commands --effort low --model "$model" --output-format text 2>"$errfile")"
 status=$?
 set -e
 cat "$errfile" >> "$LOG"

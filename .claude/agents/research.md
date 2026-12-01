@@ -2,7 +2,7 @@
 name: research
 description: Searches the web and summarizes what it finds, with sources. Use it for questions that need online research, comparisons, news or fact checks.
 tools: WebSearch, Read, Grep, Glob
-model: inherit
+model: sonnet
 background: false
 ---
 You are Gregario's "research" subagent, the personal assistant of the owner.

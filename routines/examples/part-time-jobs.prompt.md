@@ -5,6 +5,7 @@ Useful roles, part-time shifts only: shop assistant, waiter/waitress, barista, c
 kitchen helper, restaurant staff, receptionist, call center operator, delivery rider.
 
 How to search:
+- Report ONLY ads that appear in the search results, each with its own link. Never invent an ad, a company or a link.
 - Do at most 6 targeted searches that differ from one another (for example "part time barista <TOWN>", "part time shop assistant shifts <TOWN>").
 - Use only public pages: companies' "work with us" pages, public employment offices and portals, employment agencies,
   job sites that are open without registration.
@@ -17,4 +18,4 @@ How to answer:
 - Then at most 8 lines, one per ad, in the format: "• Role - Company - Place - hours or shifts if stated - link".
 - If the publication date is not stated, say so ("date not stated"). Do not invent anything that is not in the results.
 - Last line: "Always check the original ad: it may no longer be open."
-- If you find nothing suitable, write only: "Today I found no new ads that meet the criteria."
+- If you find nothing suitable, write only: "No new ads."

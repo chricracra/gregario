@@ -513,6 +513,9 @@ ROUTINE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 ROUTINES_MAX_ACTIVE = 5
 ROUTINES_MAX_TOTAL = 20
 ROUTINE_TOOLS_ALLOWED = ("WebSearch",)
+ROUTINE_MODELS_ALLOWED = ("sonnet", "haiku")      # haiku is cheaper and enough for short, simple texts
+ROUTINE_DEFAULT_MODEL = "sonnet"
+SYSTEM_ROUTINES_MODEL = {"morning": "haiku"}      # the good-morning message is a few friendly lines
 PROMPT_MIN, PROMPT_MAX = 10, 4000
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_ALIASES = {"mon": "mon", "tue": "tue", "wed": "wed", "thu": "thu", "fri": "fri", "sat": "sat", "sun": "sun",
@@ -726,7 +729,8 @@ def routine_summary(r: dict, title: str) -> str:
     parsed = parse_schedule(r["schedule"])
     active = sum(1 for x in load_routines() if x.get("enabled", True) and x["id"] != r["id"]) + (1 if r.get("enabled", True) else 0)
     lines = [title + ": " + r["id"], "When: " + describe_schedule(parsed), "What: " + r["description"],
-             "Tools: " + (", ".join(r["tools"]) if r["tools"] else "none (it only writes a text)")]
+             "Tools: " + (", ".join(r["tools"]) if r["tools"] else "none (it only writes a text)"),
+             "Model: " + r.get("model", ROUTINE_DEFAULT_MODEL)]
     if r.get("enabled", True):
         lines.append("Next run: " + fmt(next_occurrence(parsed, now())))
     else:
@@ -742,7 +746,7 @@ def read_prompt_from_stdin():
     return sys.stdin.read().strip()
 
 
-def validate_routine_fields(ident, schedule, description, tools, prompt):
+def validate_routine_fields(ident, schedule, description, tools, prompt, model=None):
     """Returns (routine, error)."""
     if not ROUTINE_ID_RE.match(ident or ""):
         return None, "Invalid name: use lowercase letters, numbers and hyphens (2-31 characters), for example part-time-jobs."
@@ -759,6 +763,9 @@ def validate_routine_fields(ident, schedule, description, tools, prompt):
     for tool in tools:
         if tool not in ROUTINE_TOOLS_ALLOWED:
             return None, "Tool not allowed: %s. Allowed: %s." % (tool, ", ".join(ROUTINE_TOOLS_ALLOWED))
+    model = (model or ROUTINE_DEFAULT_MODEL).strip().lower()
+    if model not in ROUTINE_MODELS_ALLOWED:
+        return None, "Model not allowed: %s. Allowed: %s." % (model, ", ".join(ROUTINE_MODELS_ALLOWED))
     if not PROMPT_MIN <= len(prompt) <= PROMPT_MAX:
         return None, "The routine text must be between %d and %d characters long." % (PROMPT_MIN, PROMPT_MAX)
     reason = sensitive_reason(description + "\n" + prompt)
@@ -768,7 +775,7 @@ def validate_routine_fields(ident, schedule, description, tools, prompt):
     if blocked:
         return None, "Not saved: the text contains an address of a blocked site (%s)." % blocked
     return {"id": ident, "description": description, "schedule": schedule_text(parsed),
-            "tools": tools, "prompt": prompt}, None
+            "tools": tools, "model": model, "prompt": prompt}, None
 
 
 def split_tools(value) -> list:
@@ -834,6 +841,7 @@ def cmd_routines(args) -> int:
             schedule = args.schedule or existing["schedule"]
             description = args.description or existing["description"]
             tools = split_tools(args.tools) if args.tools is not None else existing["tools"]
+            model = args.model or existing.get("model", ROUTINE_DEFAULT_MODEL)
             prompt = existing["prompt"]
             if args.prompt_stdin:
                 prompt = read_prompt_from_stdin()
@@ -846,9 +854,9 @@ def cmd_routines(args) -> int:
             prompt = read_prompt_from_stdin()
             if prompt is None:
                 return 2
-            schedule, description, tools = args.schedule, args.description, split_tools(args.tools)
+            schedule, description, tools, model = args.schedule, args.description, split_tools(args.tools), args.model
 
-        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt)
+        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt, model)
         if error:
             print(error, file=sys.stderr)
             return 2
@@ -877,11 +885,16 @@ def cmd_routines(args) -> int:
 
 def cmd_routine_meta(args) -> int:
     """Used by run-routine.sh: prints the full text (with the rules) or the tools of a routine."""
+    if args.field == "model" and args.id in SYSTEM_ROUTINES:
+        print(SYSTEM_ROUTINES_MODEL.get(args.id, ROUTINE_DEFAULT_MODEL))
+        return 0
     r = get_routine(args.id)
     if not r:
         return 1
     if args.field == "prompt":
         print(ROUTINE_PREAMBLE + "\n\nRoutine task:\n" + r["prompt"])
+    elif args.field == "model":
+        print(r.get("model", ROUTINE_DEFAULT_MODEL))
     else:
         print(" ".join(r.get("tools", [])))
     return 0
@@ -980,11 +993,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--schedule", default="")
     p.add_argument("--description", default="")
     p.add_argument("--tools", default=None)
+    p.add_argument("--model", default=None, help="sonnet (default) or haiku")
     p.add_argument("--prompt-stdin", action="store_true")
     p.set_defaults(func=cmd_routines)
     p = sub.add_parser("routine-meta", help="(internal) text or tools of a routine")
     p.add_argument("id")
-    p.add_argument("field", choices=["prompt", "tools"])
+    p.add_argument("field", choices=["prompt", "tools", "model"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
     sub.add_parser("tick", help="(internal) starts the routines that are due").set_defaults(func=cmd_tick)

@@ -358,6 +358,29 @@ class TestRoutine(Base):
         self.assertEqual(self.run_cmd("routines", "remove", "jobs")[0], 0)
         self.assertIn("No routines", self.run_cmd("routines", "list")[1])
 
+    def test_model_defaults_to_sonnet_and_can_be_haiku(self):
+        rc, out, _ = self.add()
+        self.assertIn("Model: sonnet", out)
+        self.assertEqual(self.run_cmd("routine-meta", "jobs", "model")[1].strip(), "sonnet")
+        rc, out, _ = self.run_cmd("routines", "edit", "jobs", "--model", "haiku")
+        self.assertEqual(rc, 0)
+        self.assertIn("Model: haiku", out)
+        self.assertEqual(self.run_cmd("routine-meta", "jobs", "model")[1].strip(), "haiku")
+        self.assertEqual(self.add("with-haiku", "daily 09:30", "uses haiku", None, "--model", "haiku")[0], 0)
+        self.assertEqual(self.g.get_routine("with-haiku")["model"], "haiku")
+
+    def test_other_models_are_refused(self):
+        for model in ("opus", "claude-fable-5-2", "sonnet; rm -rf /"):
+            with self.subTest(model=model):
+                rc, _, err = self.add("bad-model", "daily 08:30", "bad model", None, "--model", model)
+                self.assertEqual(rc, 2)
+                self.assertIn("Model not allowed", err)
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_system_routine_model(self):
+        self.assertEqual(self.run_cmd("routine-meta", "morning", "model")[1].strip(), "haiku")
+        self.assertEqual(self.run_cmd("routine-meta", "nonexistent", "model")[0], 1)
+
     def test_preview_does_not_save(self):
         rc, out, _ = self.add(action="preview")
         self.assertEqual(rc, 0)
