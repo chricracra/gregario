@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Diagnosi dell'installazione: dice cosa funziona e cosa sistemare (vedi scripts/doctor.py).
+# Installation diagnosis: says what works and what to fix (see scripts/doctor.py).
 #   scripts/doctor.sh [--offline] [--quiet]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

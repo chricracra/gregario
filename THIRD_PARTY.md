@@ -17,7 +17,7 @@ they are installed on your machine. Check done on 2026-12-01 (updated for Phase 
 |---|---|---|
 | Telegram plugin for Claude Code (`telegram@claude-plugins-official`) | Apache-2.0 | its dependencies `grammy` and `@modelcontextprotocol/sdk` are MIT |
 | Playwright's Chromium | BSD-3-Clause and the licenses of its components | downloaded into `.local/browsers/` |
-| Claude Code | Anthropic's commercial terms | official program, not redistributed here |
+| Claude Code | Anthropic's terms (Consumer or Commercial, depending on your plan: see the README) | official program, not redistributed here |
 | gitleaks | MIT | secret scanning |
 | tmux | ISC | background session |
 | Bun | MIT (with LGPL-2.0+, Apache-2.0, BSD, etc. components) | needed by the Telegram plugin |

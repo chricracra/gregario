@@ -2,7 +2,7 @@
   "name": "gregario",
   "version": "0.1.0",
   "private": true,
-  "description": "Gregario: assistente personale (Claude Code + Telegram + browser)",
+  "description": "Gregario: a personal assistant (Claude Code + Telegram + browser)",
   "license": "MIT",
   "engines": {
     "node": ">=20"
