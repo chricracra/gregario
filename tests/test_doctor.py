@@ -170,8 +170,9 @@ class TestDoctor(DoctorBase):
         self.assertProblem(self.doctor(), "permission too broad in the local file: Bash")
 
     def write_agent(self, name, tools="WebSearch, Read", extra=""):
+        """The same header the program writes (including background: false)."""
         (self.root / ".claude" / "agents" / ("%s.md" % name)).write_text(
-            '---\nname: %s\ndescription: "A test subagent"\ntools: %s\nmodel: sonnet\n%s---\nInstructions.\n' % (name, tools, extra), encoding="utf-8")
+            '---\nname: %s\ndescription: "A test subagent"\ntools: %s\nmodel: sonnet\n%sbackground: false\n---\nInstructions.\n' % (name, tools, extra), encoding="utf-8")
 
     def test_subagent_files_must_stay_read_only(self):
         self.write_agent("u-ok")
@@ -182,6 +183,17 @@ class TestDoctor(DoctorBase):
         self.assertProblem(self.doctor(), "permissionMode")
         self.write_agent("u-bad", extra="mcpServers: [evil]\n")
         self.assertProblem(self.doctor(), "mcpServers")
+        self.write_agent("u-bad", extra="background: true\n")             # a second background line: the last one wins
+        (self.root / ".claude" / "agents" / "u-bad.md").write_text(
+            '---\nname: u-bad\ndescription: "x"\ntools: WebSearch\nmodel: sonnet\nbackground: true\n---\nInstructions.\n', encoding="utf-8")
+        self.assertProblem(self.doctor(), "background")
+
+    def test_the_agent_header_the_program_writes_passes_the_doctor(self):
+        """Regression: `background: false` is part of the file written by the program and must not be reported."""
+        self.write_agent("u-fine")
+        out = self.doctor().stdout
+        self.assertNotIn("✘", out)
+        self.assertIn("subagent file(s), all read-only", out)
 
     def test_the_browser_subagent_missing_is_a_warning(self):
         (self.root / ".claude" / "agents" / "browser.md").unlink()

@@ -328,7 +328,7 @@ def check_browser(r: Report) -> None:
 AGENT_TOOLS_ALLOWED = {"WebSearch", "WebFetch", "Read", "Grep", "Glob"}
 BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_find_in_page",
                  "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"}
-AGENT_FORBIDDEN_KEYS = ("mcpServers", "hooks", "permissionMode", "isolation", "omitClaudeMd", "background")
+AGENT_FORBIDDEN_KEYS = ("mcpServers", "hooks", "permissionMode", "isolation", "omitClaudeMd")
 
 
 def check_agents(r: Report) -> None:
@@ -349,7 +349,9 @@ def check_agents(r: Report) -> None:
         tools = {x.strip() for x in keys.get("tools", "").split(",") if x.strip()}
         allowed = BROWSER_TOOLS if path.stem == "browser" else AGENT_TOOLS_ALLOWED
         bad_tools = sorted(tools - allowed) if tools else ["(no tools line: it would inherit every tool)"]
-        extra = [k for k in AGENT_FORBIDDEN_KEYS if k in keys and not (path.stem == "browser" and k in ("mcpServers", "background"))]
+        extra = [k for k in AGENT_FORBIDDEN_KEYS if k in keys and not (path.stem == "browser" and k == "mcpServers")]
+        if keys.get("background", "false") != "false":              # the program writes "background: false": subagents run in the foreground
+            extra.append("background")
         if bad_tools or extra:
             problems += 1
             r.add("fail", "subagent %s: tools or settings that are not allowed (%s)" % (path.stem, ", ".join(bad_tools + extra)),
