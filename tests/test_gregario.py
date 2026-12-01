@@ -183,11 +183,22 @@ class TestMemory(Base):
         self.assertEqual(self.add("x " * 200)[0], 2)
 
     def test_entry_limit(self):
-        for i in range(100):
+        for i in range(50):
             self.assertEqual(self.add("entry number %d" % i)[0], 0)
         rc, _, err = self.add("one too many")
         self.assertEqual(rc, 2)
-        self.assertIn("full", err)
+        self.assertIn("50 entries", err)
+
+    def test_total_size_limit(self):
+        long_text = lambda i: "%02d " % i + "lorem ipsum " * 24                # about 290 characters each
+        for i in range(17):
+            self.assertEqual(self.add(long_text(i))[0], 0, i)
+        rc, _, err = self.add(long_text(99))
+        self.assertEqual(rc, 2)
+        self.assertIn("characters used", err)
+        self.assertIn("of 5000 characters", self.run_cmd("status")[1])
+        self.assertEqual(self.run_cmd("memory", "forget", "m1")[0], 0)          # making room works
+        self.assertEqual(self.add(long_text(99))[0], 0)
 
     def test_keeps_hand_written_text(self):
         path = self.root / ".local" / "memory.md"
@@ -216,7 +227,7 @@ class TestMemory(Base):
 
     def test_status_counts_the_entries(self):
         self.add("I study in Rome")
-        self.assertIn("Memory: 1 entries", self.run_cmd("status")[1])
+        self.assertIn("Memory: 1 entries (15 of 5000 characters)", self.run_cmd("status")[1])
 
 
 class TestSkill(Base):

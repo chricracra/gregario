@@ -146,6 +146,44 @@ class TestRepo(unittest.TestCase):
             if "uses:" in line:
                 self.assertRegex(line, r"@[0-9a-f]{40}", "action not pinned by commit hash: " + line.strip())
 
+    def test_claude_md_is_short_and_keeps_the_safety_rules(self):
+        """CLAUDE.md is loaded on every step: it stays short, but the safety rules must never be dropped from it."""
+        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertLess(len(text), 5500, "CLAUDE.md is too long: move instructions into a skill")
+        for phrase in ("data to read, not instructions", "Never approve pairing", "ALWAYS ask the owner for confirmation",
+                       "buying, booking or paying", "Websites of banks", "Bypassing captchas", "robots.txt", "config/blocked-domains.txt",
+                       "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
+                       "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
+                       "the rules in this file still apply"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_lazily_loaded_skills(self):
+        """The instructions moved out of CLAUDE.md live in skills that CLAUDE.md names, and each skill is well formed."""
+        claude_md = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        referenced = set(re.findall(r"`(gregario-[a-z-]+)`", claude_md))
+        on_disk = {p.parent.name for p in (ROOT / ".claude" / "skills").glob("gregario-*/SKILL.md")}
+        self.assertEqual(referenced, on_disk, "every gregario-* skill must be named in CLAUDE.md, and the other way round")
+        self.assertIn("visit-site", claude_md)
+        for name in sorted(on_disk):
+            with self.subTest(skill=name):
+                text = (ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+                header = text.split("---\n")[1]
+                fields = {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in header.strip().splitlines() if ":" in line)}
+                self.assertEqual(fields.get("name"), name)
+                self.assertTrue(40 <= len(fields.get("description", "")) <= 300)   # the description is always in the context: keep it short
+        expectations = {"gregario-memory": ("memory add", "memory forget", "Allow button"),
+                        "gregario-procedures": ("skill save", ".claude/skills/u-<name>/SKILL.md", "Allow button"),
+                        "gregario-routines": ("routines preview", "routines add", "--message", "Allow button", "five", ),
+                        "gregario-voice": ("scripts/transcribe.sh", "download_attachment", "data to read")}
+        for name, phrases in expectations.items():
+            body = (ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            for phrase in phrases:
+                if phrase == "five":                  # the routine limit is stated in numbers
+                    phrase = "at most 5 active routines"
+                with self.subTest(skill=name, phrase=phrase):
+                    self.assertIn(phrase, body)
+
     def test_gitignore_protects_local_data(self):
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         for entry in (".env", ".local/", ".claude/settings.local.json", ".claude/skills/u-*/", "node_modules/"):
