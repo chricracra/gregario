@@ -517,6 +517,7 @@ ROUTINE_MODELS_ALLOWED = ("sonnet", "haiku")      # haiku is cheaper and enough 
 ROUTINE_DEFAULT_MODEL = "sonnet"
 SYSTEM_ROUTINES_MODEL = {"morning": "haiku"}      # the good-morning message is a few friendly lines
 PROMPT_MIN, PROMPT_MAX = 10, 4000
+MESSAGE_MIN, MESSAGE_MAX = 3, 1000          # a "fixed message" routine: the script sends this text, claude is never called
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_ALIASES = {"mon": "mon", "tue": "tue", "wed": "wed", "thu": "thu", "fri": "fri", "sat": "sat", "sun": "sun",
                # Italian abbreviations are accepted too
@@ -731,6 +732,8 @@ def routine_summary(r: dict, title: str) -> str:
     lines = [title + ": " + r["id"], "When: " + describe_schedule(parsed), "What: " + r["description"],
              "Tools: " + (", ".join(r["tools"]) if r["tools"] else "none (it only writes a text)"),
              "Model: " + r.get("model", ROUTINE_DEFAULT_MODEL)]
+    if r.get("kind") == "fixed":
+        lines[3:5] = ["Type: fixed message (the script sends it, Claude is not used)"]
     if r.get("enabled", True):
         lines.append("Next run: " + fmt(next_occurrence(parsed, now())))
     else:
@@ -746,8 +749,8 @@ def read_prompt_from_stdin():
     return sys.stdin.read().strip()
 
 
-def validate_routine_fields(ident, schedule, description, tools, prompt, model=None):
-    """Returns (routine, error)."""
+def validate_routine_fields(ident, schedule, description, tools, prompt, model=None, message=None):
+    """Returns (routine, error). With `message` the routine is a fixed message: no prompt, no tools, no model."""
     if not ROUTINE_ID_RE.match(ident or ""):
         return None, "Invalid name: use lowercase letters, numbers and hyphens (2-31 characters), for example part-time-jobs."
     if ident in SYSTEM_ROUTINES:
@@ -763,6 +766,20 @@ def validate_routine_fields(ident, schedule, description, tools, prompt, model=N
     for tool in tools:
         if tool not in ROUTINE_TOOLS_ALLOWED:
             return None, "Tool not allowed: %s. Allowed: %s." % (tool, ", ".join(ROUTINE_TOOLS_ALLOWED))
+    if message is not None:
+        message = message.strip()
+        if tools:
+            return None, "A fixed message routine uses no tools."
+        if not MESSAGE_MIN <= len(message) <= MESSAGE_MAX:
+            return None, "The fixed message must be between %d and %d characters long." % (MESSAGE_MIN, MESSAGE_MAX)
+        reason = sensitive_reason(description + "\n" + message)
+        if reason:
+            return None, "Not saved: %s. Routines must not contain sensitive data." % reason
+        blocked = url_blocked(message)
+        if blocked:
+            return None, "Not saved: the text contains an address of a blocked site (%s)." % blocked
+        return {"id": ident, "description": description, "schedule": schedule_text(parsed), "tools": [],
+                "kind": "fixed", "message": message, "prompt": message}, None
     model = (model or ROUTINE_DEFAULT_MODEL).strip().lower()
     if model not in ROUTINE_MODELS_ALLOWED:
         return None, "Model not allowed: %s. Allowed: %s." % (model, ", ".join(ROUTINE_MODELS_ALLOWED))
@@ -790,7 +807,8 @@ def cmd_routines(args) -> int:
             print("No routines created from Telegram.")
         for r in routines:
             parsed = parse_schedule(r["schedule"])
-            print("• %s - %s%s - %s" % (r["id"], describe_schedule(parsed), "" if r.get("enabled", True) else " (disabled)", r["description"]))
+            print("• %s - %s%s%s - %s" % (r["id"], describe_schedule(parsed), " [fixed message]" if r.get("kind") == "fixed" else "",
+                                          "" if r.get("enabled", True) else " (disabled)", r["description"]))
         if routines:
             print("Active: %d of %d." % (sum(1 for r in routines if r.get("enabled", True)), ROUTINES_MAX_ACTIVE))
         return 0
@@ -843,6 +861,14 @@ def cmd_routines(args) -> int:
             tools = split_tools(args.tools) if args.tools is not None else existing["tools"]
             model = args.model or existing.get("model", ROUTINE_DEFAULT_MODEL)
             prompt = existing["prompt"]
+            fixed = existing.get("kind") == "fixed"
+            message = (args.message if args.message is not None else existing.get("message")) if fixed else None
+            if fixed and args.prompt_stdin:
+                print("Routine %s is a fixed message: change it with --message." % ident, file=sys.stderr)
+                return 2
+            if not fixed and args.message is not None:
+                print("Routine %s is not a fixed message: remove it and add it again with --message." % ident, file=sys.stderr)
+                return 2
             if args.prompt_stdin:
                 prompt = read_prompt_from_stdin()
                 if prompt is None:
@@ -851,12 +877,16 @@ def cmd_routines(args) -> int:
             if existing and action == "add":
                 print("The routine %s already exists: to change it use 'routines edit'." % ident, file=sys.stderr)
                 return 2
-            prompt = read_prompt_from_stdin()
-            if prompt is None:
-                return 2
+            message = args.message
+            if message is not None:
+                prompt = ""                                   # fixed message routine: nothing is read from stdin
+            else:
+                prompt = read_prompt_from_stdin()
+                if prompt is None:
+                    return 2
             schedule, description, tools, model = args.schedule, args.description, split_tools(args.tools), args.model
 
-        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt, model)
+        fields, error = validate_routine_fields(ident, schedule, description, tools, prompt, model, message)
         if error:
             print(error, file=sys.stderr)
             return 2
@@ -895,6 +925,10 @@ def cmd_routine_meta(args) -> int:
         print(ROUTINE_PREAMBLE + "\n\nRoutine task:\n" + r["prompt"])
     elif args.field == "model":
         print(r.get("model", ROUTINE_DEFAULT_MODEL))
+    elif args.field == "kind":
+        print(r.get("kind", "ai"))
+    elif args.field == "message":
+        print(r.get("message", ""))
     else:
         print(" ".join(r.get("tools", [])))
     return 0
@@ -994,11 +1028,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--description", default="")
     p.add_argument("--tools", default=None)
     p.add_argument("--model", default=None, help="sonnet (default) or haiku")
+    p.add_argument("--message", default=None, help="fixed message: the script sends this text, Claude is not used")
     p.add_argument("--prompt-stdin", action="store_true")
     p.set_defaults(func=cmd_routines)
     p = sub.add_parser("routine-meta", help="(internal) text or tools of a routine")
     p.add_argument("id")
-    p.add_argument("field", choices=["prompt", "tools", "model"])
+    p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
     sub.add_parser("tick", help="(internal) starts the routines that are due").set_defaults(func=cmd_tick)

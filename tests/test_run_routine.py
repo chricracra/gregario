@@ -220,6 +220,31 @@ class TestRoutineFromTelegram(RunRoutineBase):
         args = self.claude_args()
         self.assertEqual(args[args.index("--model") + 1], "haiku")
 
+    def add_fixed(self):
+        result = self.gregario("routines", "add", "reminder", "--schedule", "monthly 28 09:00", "--description", "Monthly reminder",
+                               "--message", "Reminder: cancel the music subscription before the 1st.")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fixed_message_is_sent_without_calling_claude(self):
+        self.add_fixed()
+        result = self.run_routine("reminder", CLAUDE_BIN="/nonexistent/path/claude")      # claude is not even needed
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[TELEGRAM] Reminder: cancel the music subscription before the 1st.", result.stdout)
+        self.assertIsNone(self.claude_args())
+        self.assertEqual([r["status"] for r in self.runs()], ["ok"])
+
+    def test_fixed_message_dry_run_and_pause(self):
+        self.add_fixed()
+        dry = self.run_routine("reminder", "--dry-run")
+        self.assertEqual(dry.returncode, 0)
+        self.assertIn("Reminder: cancel", dry.stdout)
+        self.assertNotIn("[TELEGRAM]", dry.stdout)
+        self.assertEqual(self.runs(), [])
+        self.gregario("pause")
+        paused = self.run_routine("reminder")
+        self.assertEqual(paused.stdout.strip(), "")
+        self.assertEqual(self.runs()[-1]["status"], "skipped")
+
     def test_without_tools_nothing_is_pre_approved(self):
         self.add_routine(tools=None)
         self.run_routine("search-test", STUB_OUT="Text")

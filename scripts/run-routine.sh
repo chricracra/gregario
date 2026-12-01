@@ -115,12 +115,18 @@ Write /status to me for details."; then
   fi
 }
 
-# --- find claude (launchd does not have the shell PATH) ---
-CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
-if [ -z "$CLAUDE_BIN" ] || [ ! -x "$CLAUDE_BIN" ]; then
-  log "ERROR: claude program not found"; record error "claude program not found"
-  alert_failure "the claude program is not installed or is not in the PATH"
-  echo "claude not found" >&2; exit 1
+# What kind of routine: "fixed" sends the text written in the routine file and never calls claude
+KIND=ai
+if [ "$DYNAMIC" -eq 1 ]; then KIND="$("$GREG" routine-meta "$NAME" kind 2>/dev/null || echo ai)"; fi
+
+if [ "$KIND" != "fixed" ]; then
+  # --- find claude (launchd does not have the shell PATH) ---
+  CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
+  if [ -z "$CLAUDE_BIN" ] || [ ! -x "$CLAUDE_BIN" ]; then
+    log "ERROR: claude program not found"; record error "claude program not found"
+    alert_failure "the claude program is not installed or is not in the PATH"
+    echo "claude not found" >&2; exit 1
+  fi
 fi
 
 # claude's errors go to a temporary file: the analysis only looks at this run, not old ones.
@@ -130,36 +136,41 @@ cleanup() { rm -f "$errfile"; [ "$DRY" -eq 1 ] || "$GREG" running stop >/dev/nul
 trap cleanup EXIT
 [ "$DRY" -eq 1 ] || "$GREG" running start "$NAME" || true
 
-# Text and tools: for Telegram routines they come from the routine file (with the safety rules in front)
-if [ "$DYNAMIC" -eq 1 ]; then
-  base_prompt="$("$GREG" routine-meta "$NAME" prompt)"
-  tools="$("$GREG" routine-meta "$NAME" tools)"
+if [ "$KIND" = "fixed" ]; then
+  msg="$("$GREG" routine-meta "$NAME" message)"; status=0
+  log "sending the fixed message of routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
 else
-  base_prompt="$(cat "$PROMPT_FILE")"; tools=""
-fi
-# Model: sonnet by default, haiku for simple texts (the good-morning routine); chosen per routine in the routine file
-model="$("$GREG" routine-meta "$NAME" model 2>/dev/null || true)"
-[[ "$model" =~ ^(sonnet|haiku)$ ]] || model="sonnet"
-prompt="$base_prompt"$'\n\n'"Current date and time: $(LC_ALL=C date '+%A %-d %B %Y, %H:%M')"
-# Optional language of the message (GREGARIO_LANGUAGE in .env, for example "Italian"): letters, spaces and hyphens only.
-language="$(read_env_var GREGARIO_LANGUAGE || true)"
-if [[ "$language" =~ ^[A-Za-z][A-Za-z\ -]{0,29}$ ]]; then prompt+=$'\n'"Write the message in: $language."; fi
-# Without tools it only writes a text. With tools (only WebSearch is allowed) they are pre-approved and nothing else
-tool_args=(--tools "")
-# shellcheck disable=SC2206
-if [ -n "$tools" ]; then tool_args=(--tools "${tools// /,}" --allowedTools $tools); fi
+  # Text and tools: for Telegram routines they come from the routine file (with the safety rules in front)
+  if [ "$DYNAMIC" -eq 1 ]; then
+    base_prompt="$("$GREG" routine-meta "$NAME" prompt)"
+    tools="$("$GREG" routine-meta "$NAME" tools)"
+  else
+    base_prompt="$(cat "$PROMPT_FILE")"; tools=""
+  fi
+  # Model: sonnet by default, haiku for simple texts (the good-morning routine); chosen per routine in the routine file
+  model="$("$GREG" routine-meta "$NAME" model 2>/dev/null || true)"
+  [[ "$model" =~ ^(sonnet|haiku)$ ]] || model="sonnet"
+  prompt="$base_prompt"$'\n\n'"Current date and time: $(LC_ALL=C date '+%A %-d %B %Y, %H:%M')"
+  # Optional language of the message (GREGARIO_LANGUAGE in .env, for example "Italian"): letters, spaces and hyphens only.
+  language="$(read_env_var GREGARIO_LANGUAGE || true)"
+  if [[ "$language" =~ ^[A-Za-z][A-Za-z\ -]{0,29}$ ]]; then prompt+=$'\n'"Write the message in: $language."; fi
+  # Without tools it only writes a text. With tools (only WebSearch is allowed) they are pre-approved and nothing else
+  tool_args=(--tools "")
+  # shellcheck disable=SC2206
+  if [ -n "$tools" ]; then tool_args=(--tools "${tools// /,}" --allowedTools $tools); fi
 
-log "starting routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
-set +e
-# perl alarm = 4-minute limit (macOS has no "timeout")
-msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$prompt" \
-  --restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none \
-  --no-session-persistence --disable-slash-commands --effort low --model "$model" --output-format text 2>"$errfile")"
-status=$?
-set -e
-cat "$errfile" >> "$LOG"
-# Removes from the result the lines that mention blocked sites (config/blocked-domains.txt), then limits the length
-if [ -n "${msg//[[:space:]]/}" ]; then msg="$(printf '%s' "$msg" | "$GREG" filter-output 2>>"$LOG")"; fi
+  log "starting routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
+  set +e
+  # perl alarm = 4-minute limit (macOS has no "timeout")
+  msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$prompt" \
+    --restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none \
+    --no-session-persistence --disable-slash-commands --effort low --model "$model" --output-format text 2>"$errfile")"
+  status=$?
+  set -e
+  cat "$errfile" >> "$LOG"
+  # Removes from the result the lines that mention blocked sites (config/blocked-domains.txt), then limits the length
+  if [ -n "${msg//[[:space:]]/}" ]; then msg="$(printf '%s' "$msg" | "$GREG" filter-output 2>>"$LOG")"; fi
+fi
 msg="${msg:0:3900}"   # Telegram accepts at most 4096 characters
 
 if [ "$status" -ne 0 ] || [ -z "${msg//[[:space:]]/}" ]; then

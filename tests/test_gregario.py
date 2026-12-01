@@ -455,6 +455,72 @@ class TestRoutine(Base):
         self.assertEqual(self.run_cmd("routine-meta", "nonexistent", "prompt")[0], 1)
 
 
+class TestFixedMessageRoutine(Base):
+    TEXT = "Reminder: cancel the music subscription before the 1st."
+
+    def add_fixed(self, ident="reminder", schedule="monthly 28 09:00", description="Monthly reminder", message=None, *extra, action="add"):
+        return self.run_cmd("routines", action, ident, "--schedule", schedule, "--description", description,
+                            "--message", self.TEXT if message is None else message, *extra)
+
+    def test_create_list_show(self):
+        rc, out, _ = self.add_fixed()
+        self.assertEqual(rc, 0)
+        self.assertIn("Type: fixed message", out)
+        self.assertNotIn("Model:", out)
+        self.assertIn("• reminder - on day 28 of every month at 09:00 [fixed message]", self.run_cmd("routines", "list")[1])
+        self.assertIn(self.TEXT, self.run_cmd("routines", "show", "reminder")[1])
+        self.assertEqual(self.run_cmd("routine-meta", "reminder", "kind")[1].strip(), "fixed")
+        self.assertEqual(self.run_cmd("routine-meta", "reminder", "message")[1].strip(), self.TEXT)
+        self.assertEqual(self.g.get_routine("reminder")["tools"], [])
+
+    def test_ai_routines_are_still_ai(self):
+        self.run_cmd("routines", "add", "ai-one", "--schedule", "daily 08:30", "--description", "An AI routine", stdin="Write something kind and short.")
+        self.assertEqual(self.run_cmd("routine-meta", "ai-one", "kind")[1].strip(), "ai")
+
+    def test_refusals(self):
+        cases = [
+            (dict(message="ab"), "must be between"),
+            (dict(message="x" * 1001), "must be between"),
+            (dict(message="Remember the password home1234 for the site"), "Not saved"),
+            (dict(message="Look at https://www.linkedin.com/jobs today"), "blocked site"),
+        ]
+        for kwargs, expected in cases:
+            with self.subTest(kwargs=kwargs):
+                rc, _, err = self.add_fixed(**kwargs)
+                self.assertEqual(rc, 2)
+                self.assertIn(expected, err)
+        rc, _, err = self.add_fixed("with-tools", "daily 09:00", "A reminder with a tool", None, "--tools", "WebSearch")
+        self.assertEqual(rc, 2)
+        self.assertIn("no tools", err)
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_preview_does_not_save_and_does_not_wait_for_stdin(self):
+        rc, out, _ = self.add_fixed(action="preview")
+        self.assertEqual(rc, 0)
+        self.assertIn("Preview (not created yet)", out)
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_edit(self):
+        self.add_fixed()
+        rc, out, _ = self.run_cmd("routines", "edit", "reminder", "--message", "A new reminder text.")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.g.get_routine("reminder")["message"], "A new reminder text.")
+        rc, _, err = self.run_cmd("routines", "edit", "reminder", "--prompt-stdin", stdin="Some prompt text that is long enough.")
+        self.assertEqual(rc, 2)
+        self.assertIn("fixed message", err)
+        rc, _, err = self.run_cmd("routines", "edit", "reminder", "--schedule", "monthly 1 09:00")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.g.get_routine("reminder")["kind"], "fixed")
+        self.run_cmd("routines", "add", "ai-two", "--schedule", "daily 08:30", "--description", "An AI routine", stdin="Write something kind and short.")
+        rc, _, err = self.run_cmd("routines", "edit", "ai-two", "--message", "A text")
+        self.assertEqual(rc, 2)
+        self.assertIn("not a fixed message", err)
+
+    def test_counts_as_an_active_routine_and_runs_from_the_scheduler(self):
+        self.add_fixed()
+        self.assertIn("Routines created by you: 1 active out of 5", self.run_cmd("status")[1])
+
+
 class TestScheduler(Base):
     def setUp(self):
         super().setUp()
