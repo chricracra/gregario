@@ -313,7 +313,8 @@ tests/run.sh      # syntax, shellcheck and 140+ tests (Python, standard library 
 - **First of all:** `scripts/doctor.sh` tells you what is wrong (token, plugin, allowlist, permissions, a login about to expire, stopped routines) and how to fix it.
 - **The bot does not answer:** `scripts/check-telegram.sh` (valid token? spaces or quotes in `.env`?). If the token is right, restart with `scripts/stop.sh` and `scripts/start.sh`.
 - **The bot is up but does not answer, and `scripts/check-telegram.sh` shows messages waiting:** the Telegram plugin is not running (the doctor says so).
-  Restart with `scripts/stop.sh && scripts/start.sh`. (A restart started from inside another Claude Code session used to cause it; `bot.sh` now starts from a clean state.)
+  Restart with `scripts/stop.sh && scripts/start.sh`. Two causes are known: a restart started from inside another Claude Code session (`bot.sh` now starts from a clean state),
+  and an old `enabledMcpjsonServers` list left in `.claude/settings.local.json` (the project no longer has a `.mcp.json`: delete that line).
 - **The bot seems stuck:** it is probably waiting for a permission from you. `tmux attach -t gregario` and answer.
 - **⚠️ message from a routine:** it gives the reason. If it is an expired login, open `claude` and run `/login`. Details: `/status` and `.local/logs/`.
 - **`/status` says "Scheduler: not active":** the periodic check is missing: `scripts/install-launchd.sh install tick` (Mac) or `deploy/install-cron.sh` (Linux).

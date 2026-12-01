@@ -58,7 +58,7 @@ class DoctorBase(unittest.TestCase):
         os.chmod(r / ".local", 0o700)
         self.write_json(r / ".local/telegram/access.json", {"dmPolicy": "allowlist", "allowFrom": ["42"], "groups": {}, "pending": {}})
         self.write_json(r / ".local/state/tick.json", {"last_tick": "2026-12-01T09:58:00"})
-        self.write_json(r / ".claude/settings.local.json", {"enabledMcpjsonServers": ["playwright"], "permissions": {"allow": ["Bash(date)"]}})
+        self.write_json(r / ".claude/settings.local.json", {"permissions": {"allow": ["Bash(date)"]}})
 
     @staticmethod
     def write_json(path, data):
@@ -194,6 +194,14 @@ class TestDoctor(DoctorBase):
         out = self.doctor().stdout
         self.assertNotIn("✘", out)
         self.assertIn("subagent file(s), all read-only", out)
+
+    def test_a_leftover_enabledMcpjsonServers_list_is_reported(self):
+        """Regression: with that list in the local profile the restarted bot did not start the Telegram plugin."""
+        local = self.root / ".claude/settings.local.json"
+        self.write_json(local, {"enabledMcpjsonServers": ["playwright"], "permissions": {"allow": ["Bash(date)"]}})
+        self.assertWarning(self.doctor(), ".claude/settings.local.json has an enabledMcpjsonServers list")
+        self.write_json(local, {"permissions": {"allow": ["Bash(date)"]}})
+        self.assertNotIn("enabledMcpjsonServers", self.doctor().stdout)
 
     def test_the_browser_subagent_missing_is_a_warning(self):
         (self.root / ".claude" / "agents" / "browser.md").unlink()

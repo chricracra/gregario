@@ -285,6 +285,9 @@ def check_permissions(r: Report) -> None:
     local, error = load_json(ROOT / ".claude" / "settings.local.json")
     if error and error != "missing":
         r.add("fail", ".claude/settings.local.json: %s" % error, "if it is broken Claude Code ignores it silently: fix it or recreate it from .claude/settings.fluid.example.json")
+    if (local or {}).get("enabledMcpjsonServers"):
+        r.add("warn", ".claude/settings.local.json has an enabledMcpjsonServers list: after it was left there the bot restarted without the Telegram plugin (deaf)",
+              "remove the enabledMcpjsonServers line (the project has no .mcp.json any more), then restart: scripts/stop.sh && scripts/start.sh")
     for label, data in (("project", settings), ("local", local or {})):
         mode = (data.get("permissions", {}) or {}).get("defaultMode")
         if mode in RISKY_MODES:
