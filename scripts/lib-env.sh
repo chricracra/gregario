@@ -47,3 +47,30 @@ read_env_var() {
   printf '%s' "$result"
   return $found
 }
+
+# Built-in Claude Code tools that a Telegram assistant does not need (in-session schedulers, desktop notifications, worktrees,
+# notebooks, messages to other sessions...). They are removed from the bot's context: about 3,000 tokens on every step,
+# and fewer ways to do things nobody asked for. Bash, Read, Edit, Write, the agent tool, WebSearch and ToolSearch stay.
+BOT_DISALLOWED_TOOLS="CronCreate,CronDelete,CronList,DesignSync,EnterWorktree,ExitWorktree,ListAgents,McpTaskCheck,Monitor,NotebookEdit,PushNotification,RemoteTrigger,ReportFindings,ScheduleWakeup,SendMessage,TaskStop"
+
+# Flags used to start the bot (and to measure it). Fills the array BOT_FLAGS. Settings in .env (all optional):
+#   GREGARIO_EFFORT            low|medium|high|xhigh|max (default medium)
+#   GREGARIO_MODEL             model alias or name (default sonnet)
+#   GREGARIO_SETTINGS_SOURCES  which Claude Code settings the bot reads: project,local (default), or "all"
+# With the default, the bot ignores the settings in your home folder (plugins, global skills, advisor, default model):
+# less context on every step and the same behavior on every machine. "all" gives back the old behavior.
+# The bot also runs without Claude Code's automatic memory: it could save memories without your Allow button.
+build_bot_flags() {
+  local effort model sources
+  effort="$(read_env_var GREGARIO_EFFORT || true)"; effort="${effort:-medium}"
+  model="$(read_env_var GREGARIO_MODEL || true)"; model="${model:-sonnet}"
+  sources="$(read_env_var GREGARIO_SETTINGS_SOURCES || true)"; sources="${sources:-project,local}"
+  case "$effort" in low|medium|high|xhigh|max) ;; *) echo "Invalid GREGARIO_EFFORT: $effort (low, medium, high, xhigh, max)" >&2; return 1 ;; esac
+  [[ "$model" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid GREGARIO_MODEL: $model" >&2; return 1; }
+  [[ "$sources" =~ ^(all|(user|project|local)(,(user|project|local))*)$ ]] || { echo "Invalid GREGARIO_SETTINGS_SOURCES: $sources (project,local or all)" >&2; return 1; }
+  BOT_FLAGS=(--permission-mode manual --effort "$effort" --model "$model" --disallowedTools "$BOT_DISALLOWED_TOOLS")
+  export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+  if [ "$sources" != "all" ]; then
+    BOT_FLAGS+=(--setting-sources "$sources" --settings '{"disableBundledSkills":true}')
+  fi
+}

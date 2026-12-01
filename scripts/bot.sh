@@ -46,15 +46,7 @@ chmod 700 "$ROOT/.local" "$TELEGRAM_STATE_DIR"
 
 # --permission-mode manual: every action that needs a permission is asked of you
 # (in the terminal or, for Bash/Write/Edit, also on Telegram). Never bypass, never "auto".
-# Speed and consumption: model effort (low|medium|high|xhigh|max), default medium, and an optional model.
-# They are changed in .env with GREGARIO_EFFORT and GREGARIO_MODEL (for example haiku for faster answers).
-effort="$(read_env_var GREGARIO_EFFORT || true)"; effort="${effort:-medium}"
-model="$(read_env_var GREGARIO_MODEL || true)"
-case "$effort" in low|medium|high|xhigh|max) ;; *) echo "Invalid GREGARIO_EFFORT: $effort (low, medium, high, xhigh, max)" >&2; exit 1 ;; esac
-extra=(--effort "$effort")
-if [ -n "$model" ]; then
-  [[ "$model" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid GREGARIO_MODEL: $model" >&2; exit 1; }
-  extra+=(--model "$model")
-fi
+# Effort, model and which settings are read: see build_bot_flags in scripts/lib-env.sh (GREGARIO_* variables in .env).
+build_bot_flags || exit 1
 
-exec claude --permission-mode manual "${extra[@]}" --channels plugin:telegram@claude-plugins-official
+exec claude "${BOT_FLAGS[@]}" --channels plugin:telegram@claude-plugins-official

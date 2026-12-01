@@ -293,11 +293,15 @@ def check_permissions(r: Report) -> None:
         for rule in (data.get("permissions", {}) or {}).get("allow", []):
             if rule in ("*", "Bash", "Bash(*)", "Edit", "Write"):
                 r.add("fail", "permission too broad in the %s file: %s" % (label, rule), "pre-approve only precise, read-only commands")
-    bot = (ROOT / "scripts" / "bot.sh")
-    if bot.exists() and "--permission-mode manual" in bot.read_text(encoding="utf-8"):
+    bot = ROOT / "scripts" / "bot.sh"
+    lib = ROOT / "scripts" / "lib-env.sh"       # the flags of the bot are built here
+    bot_text = bot.read_text(encoding="utf-8") if bot.exists() else ""
+    lib_text = lib.read_text(encoding="utf-8") if lib.exists() else ""
+    if "build_bot_flags" in bot_text and "--permission-mode manual" in lib_text and "bypassPermissions" not in bot_text + lib_text \
+            and "--dangerously-skip-permissions" not in bot_text + lib_text:
         r.add("ok", "the bot starts in manual permission mode")
     else:
-        r.add("fail", "scripts/bot.sh does not start the bot in manual mode", "restore scripts/bot.sh from the repository")
+        r.add("fail", "scripts/bot.sh does not start the bot in manual mode", "restore scripts/bot.sh and scripts/lib-env.sh from the repository")
     local_dir = ROOT / ".local"
     if local_dir.exists() and (local_dir.stat().st_mode & 0o077):
         r.add("warn", "the .local folder (personal data) is readable by other users", "run: chmod 700 .local")

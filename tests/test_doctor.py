@@ -49,6 +49,7 @@ class DoctorBase(unittest.TestCase):
             (r / sub).mkdir(parents=True)
         shutil.copy(ROOT / ".claude" / "settings.json", r / ".claude" / "settings.json")
         shutil.copy(ROOT / "scripts" / "bot.sh", r / "scripts" / "bot.sh")
+        shutil.copy(ROOT / "scripts" / "lib-env.sh", r / "scripts" / "lib-env.sh")
         (r / ".env").write_text("TELEGRAM_BOT_TOKEN=%s\n" % TOKEN, encoding="utf-8")
         (r / ".env").chmod(0o600)
         os.chmod(r / ".local", 0o700)
@@ -184,8 +185,10 @@ class TestDoctor(DoctorBase):
         self.assertProblem(self.doctor(), "protections are missing in the project permissions")
 
     def test_bot_not_in_manual_mode(self):
-        path = self.root / "scripts/bot.sh"
+        path = self.root / "scripts/lib-env.sh"
         path.write_text(path.read_text(encoding="utf-8").replace("--permission-mode manual", "--permission-mode auto"), encoding="utf-8")
+        self.assertProblem(self.doctor(), "does not start the bot in manual mode")
+        path.write_text(path.read_text(encoding="utf-8").replace("--permission-mode auto", "--permission-mode manual --dangerously-skip-permissions"), encoding="utf-8")
         self.assertProblem(self.doctor(), "does not start the bot in manual mode")
 
     def test_periodic_check(self):
