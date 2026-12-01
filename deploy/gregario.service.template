@@ -1,0 +1,17 @@
+# Modello di servizio systemd (utente): avvia Gregario in tmux all'avvio del server.
+# deploy/install-systemd.sh sostituisce __ROOT__ con il percorso del progetto.
+[Unit]
+Description=Gregario (bot Telegram in tmux)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=__ROOT__
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=__ROOT__/scripts/start.sh
+ExecStop=__ROOT__/scripts/stop.sh
+
+[Install]
+WantedBy=default.target

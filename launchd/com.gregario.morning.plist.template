@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Modello: scripts/install-launchd.sh sostituisce i segnaposto __...__ con i percorsi della tua macchina. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.gregario.morning</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__ROOT__/scripts/run-routine.sh</string>
+    <string>morning</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__ROOT__</string>
+
+  <!-- Ogni giorno alle 8:00. Se il Mac è in stop, parte al risveglio. Se è spento, salta. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>8</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+
+  <!-- launchd non ha il PATH della shell: lo indichiamo noi, con il percorso assoluto di claude -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>CLAUDE_BIN</key>
+    <string>__CLAUDE_BIN__</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__ROOT__/.local/logs/launchd-morning.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__ROOT__/.local/logs/launchd-morning.err.log</string>
+</dict>
+</plist>

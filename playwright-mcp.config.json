@@ -1,0 +1,46 @@
+{
+  "browser": {
+    "launchOptions": {
+      "args": ["--disable-blink-features="]
+    }
+  },
+  "network": {
+    "blockedOrigins": [
+      "https://paypal.com",
+      "https://www.paypal.com",
+      "https://stripe.com",
+      "https://dashboard.stripe.com",
+      "https://checkout.stripe.com",
+      "https://pay.google.com",
+      "https://www.klarna.com",
+      "https://www.satispay.com",
+      "https://www.nexi.it",
+      "https://www.intesasanpaolo.com",
+      "https://www.unicredit.it",
+      "https://www.poste.it",
+      "https://www.posteitaliane.it",
+      "https://www.bper.it",
+      "https://www.mps.it",
+      "https://www.bancobpm.it",
+      "https://www.fineco.it",
+      "https://finecobank.com",
+      "https://www.credem.it",
+      "https://www.bancamediolanum.it",
+      "https://www.ing.it",
+      "https://www.bnl.it",
+      "https://www.chebanca.it",
+      "https://www.hype.it",
+      "https://www.webank.it",
+      "https://www.sella.it",
+      "https://n26.com",
+      "https://app.revolut.com",
+      "https://revolut.com",
+      "https://wise.com",
+      "https://www.bbva.it",
+      "https://www.santander.it",
+      "https://www.postepay.it",
+      "https://www.coinbase.com",
+      "https://www.binance.com"
+    ]
+  }
+}

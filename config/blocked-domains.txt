@@ -1,0 +1,10 @@
+# Siti che Gregario non usa e non cita nelle routine (termini d'uso restrittivi o accesso con login).
+# Un dominio per riga. Vale anche per i sottodomini (it.indeed.com ecc.). Le righe che iniziano con # sono commenti.
+linkedin.com
+indeed.com
+glassdoor.com
+tiktok.com
+fiverr.com
+upwork.com
+facebook.com
+instagram.com

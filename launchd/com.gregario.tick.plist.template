@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Modello: scripts/install-launchd.sh sostituisce i segnaposto __...__ con i percorsi della tua macchina. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.gregario.tick</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__ROOT__/scripts/scheduler.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__ROOT__</string>
+
+  <!-- Ogni 5 minuti (e all'avvio): controlla se qualche routine creata da Telegram deve partire. -->
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>CLAUDE_BIN</key>
+    <string>__CLAUDE_BIN__</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__ROOT__/.local/logs/launchd-tick.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__ROOT__/.local/logs/launchd-tick.err.log</string>
+</dict>
+</plist>

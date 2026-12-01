@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Hook di pre-commit: blocca il commit se la scansione dei segreti trova qualcosa.
+# Attivato con: git config core.hooksPath .githooks  (lo fa scripts/install-hooks.sh)
+exec "$(git rev-parse --show-toplevel)/scripts/scan-secrets.sh"
