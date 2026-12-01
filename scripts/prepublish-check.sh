@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Controllo da fare PRIMA di rendere pubblico il repository. Non cambia nulla.
+# Check to run BEFORE making the repository public. It changes nothing.
 #   scripts/prepublish-check.sh [--skip-tests] [--skip-gitleaks]
 #
-# Cerca i TUOI dati personali nei file tracciati e in tutta la cronologia, ma non stampa mai il valore trovato:
-# dice solo "etichetta: trovato in N file e in M commit". Le voci da cercare vengono dalla tua configurazione locale
-# (nome ed email globali di git, nome utente e cartella home, ID Telegram, token del bot) più un elenco tuo facoltativo
-# in .local/personal-patterns.txt (una voce per riga, formato "etichetta: testo" oppure solo "testo").
-# Esce con 1 se trova problemi (✘). Gli avvisi (!) vanno guardati ma non bloccano.
+# It looks for YOUR personal data in the tracked files and in the whole history, but never prints the value found:
+# it only says "label: found in N files and in M commits". The entries to look for come from your local configuration
+# (global git name and email, user name and home folder, Telegram ID, bot token) plus an optional list of yours
+# in .local/personal-patterns.txt (one entry per line, format "label: text" or just "text").
+# Exits with 1 if it finds problems (✘). Warnings (!) must be looked at but do not block.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +20,7 @@ for arg in "$@"; do
     --skip-tests) SKIP_TESTS=1 ;;
     --skip-gitleaks) SKIP_GL=1 ;;
     -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) echo "Opzione non riconosciuta: $arg" >&2; exit 2 ;;
+    *) echo "Unrecognized option: $arg" >&2; exit 2 ;;
   esac
 done
 
@@ -30,83 +30,83 @@ warn()    { printf '! %s\n' "$1"; [ -z "${2:-}" ] || printf '    → %s\n' "$2";
 bad()     { printf '✘ %s\n' "$1"; [ -z "${2:-}" ] || printf '    → %s\n' "$2"; problems=$((problems + 1)); }
 section() { printf '\n== %s ==\n' "$1"; }
 
-echo "Gregario: controllo prima della pubblicazione"
+echo "Gregario: check before publication"
 
 # ---------------------------------------------------------------- 1. repository
 section "Repository"
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  bad "questa cartella non è un repository git"; echo; echo "Riepilogo: 1 problema."; exit 1
+  bad "this folder is not a git repository"; echo; echo "Summary: 1 problem."; exit 1
 fi
 if [ -z "$(git status --porcelain)" ]; then
-  ok "nessuna modifica non salvata"
+  ok "no unsaved changes"
 else
-  warn "ci sono modifiche non salvate: il controllo guarda solo ciò che è già in git" "salva con un commit, poi rilancia"
+  warn "there are unsaved changes: the check only looks at what is already in git" "save with a commit, then run again"
 fi
 if git rev-parse HEAD >/dev/null 2>&1; then
-  ok "$(git rev-list --count --all) commit, $(git ls-files | wc -l | tr -d ' ') file tracciati"
+  ok "$(git rev-list --count --all) commits, $(git ls-files | wc -l | tr -d ' ') tracked files"
 else
-  bad "nessun commit"; echo; echo "Riepilogo: 1 problema."; exit 1
+  bad "no commits"; echo; echo "Summary: 1 problem."; exit 1
 fi
 
-# ---------------------------------------------------------------- 2. file che non devono essere in git
-section "File che non devono essere tracciati"
+# ---------------------------------------------------------------- 2. files that must not be in git
+section "Files that must not be tracked"
 forbidden='^\.env$|^\.env\.(local|prod|production|dev|development|staging)|^\.local/|settings\.local\.json$|^launchd/[^/]*\.plist$|^node_modules/|^\.claude/skills/u-|\.log$|\.(pem|key|p12)$'
 found="$(git ls-files | grep -E "$forbidden" || true)"
 if [ -z "$found" ]; then
-  ok "nessun .env, dato locale, chiave o log tracciato"
+  ok "no .env, local data, key or log tracked"
 else
-  while IFS= read -r file; do bad "tracciato da git: $file" "git rm --cached \"$file\" e aggiungilo a .gitignore"; done <<<"$found"
+  while IFS= read -r file; do bad "tracked by git: $file" "git rm --cached \"$file\" and add it to .gitignore"; done <<<"$found"
 fi
 
-# ---------------------------------------------------------------- 3. segreti
-section "Segreti (gitleaks)"
+# ---------------------------------------------------------------- 3. secrets
+section "Secrets (gitleaks)"
 if [ "$SKIP_GL" -eq 1 ]; then
-  warn "scansione dei segreti saltata (--skip-gitleaks)"
+  warn "secret scan skipped (--skip-gitleaks)"
 elif ! command -v gitleaks >/dev/null 2>&1; then
-  bad "gitleaks non è installato: non posso controllare i segreti" "brew install gitleaks (Mac)"
+  bad "gitleaks is not installed: I cannot check for secrets" "brew install gitleaks (Mac)"
 elif "$ROOT/scripts/scan-secrets.sh" >/dev/null 2>&1; then
-  ok "nessun segreto nei file né nella cronologia"
+  ok "no secrets in the files or in the history"
 else
-  bad "gitleaks ha trovato possibili segreti" "lancia scripts/scan-secrets.sh per i dettagli"
+  bad "gitleaks found possible secrets" "run scripts/scan-secrets.sh for the details"
 fi
 
-# ---------------------------------------------------------------- 4. dati personali
-section "Dati personali (nei file e in tutta la cronologia)"
+# ---------------------------------------------------------------- 4. personal data
+section "Personal data (in the files and in the whole history)"
 PATTERNS="$(mktemp)"
 trap 'rm -f "$PATTERNS"' EXIT
 chmod 600 "$PATTERNS"
-add_pattern() {   # add_pattern "etichetta" "valore"
+add_pattern() {   # add_pattern "label" "value"
   [ "${#2}" -ge 3 ] || return 0
   printf '%s\t%s\n' "$1" "$2" >> "$PATTERNS"
 }
 gname="$(git config --global user.name 2>/dev/null || true)"; lname="$(git config --local user.name 2>/dev/null || true)"
 gmail="$(git config --global user.email 2>/dev/null || true)"; lmail="$(git config --local user.email 2>/dev/null || true)"
-[ "$gname" = "$lname" ] || add_pattern "nome in git (globale)" "$gname"
-[ "$gmail" = "$lmail" ] || add_pattern "email in git (globale)" "$gmail"
-case "$lmail" in *@users.noreply.github.com|"") ;; *) add_pattern "email in git (di questo repository)" "$lmail" ;; esac
+[ "$gname" = "$lname" ] || add_pattern "name in git (global)" "$gname"
+[ "$gmail" = "$lmail" ] || add_pattern "email in git (global)" "$gmail"
+case "$lmail" in *@users.noreply.github.com|"") ;; *) add_pattern "email in git (of this repository)" "$lmail" ;; esac
 user="${USER:-$(id -un 2>/dev/null || true)}"
-case "$user" in root|admin|ubuntu|ec2-user|user|runner) ;; *) add_pattern "nome utente del computer" "$user" ;; esac
-add_pattern "cartella home" "${HOME:-}"
+case "$user" in root|admin|ubuntu|ec2-user|user|runner) ;; *) add_pattern "computer user name" "$user" ;; esac
+add_pattern "home folder" "${HOME:-}"
 host="$(hostname -s 2>/dev/null || true)"
-case "$host" in localhost|"") ;; *) add_pattern "nome del computer" "$host" ;; esac
+case "$host" in localhost|"") ;; *) add_pattern "computer name" "$host" ;; esac
 if [ -f .local/telegram/access.json ]; then
-  while IFS= read -r tid; do add_pattern "ID Telegram" "$tid"; done < <(python3 -I -c "
+  while IFS= read -r tid; do add_pattern "Telegram ID" "$tid"; done < <(python3 -I -c "
 import json
 for x in json.load(open('.local/telegram/access.json')).get('allowFrom', []): print(x)" 2>/dev/null || true)
 fi
-add_pattern "ID Telegram (.env)" "$(read_env_var TELEGRAM_CHAT_ID || true)"
-add_pattern "token del bot" "$(read_env_var TELEGRAM_BOT_TOKEN || true)"
+add_pattern "Telegram ID (.env)" "$(read_env_var TELEGRAM_CHAT_ID || true)"
+add_pattern "bot token" "$(read_env_var TELEGRAM_BOT_TOKEN || true)"
 extra=0
 if [ -f .local/personal-patterns.txt ]; then
   while IFS= read -r line; do
     [ -n "${line// }" ] || continue
     case "$line" in "#"*) continue ;; esac
     extra=$((extra + 1))
-    if [[ "$line" == *": "* ]]; then add_pattern "tua voce (${line%%: *})" "${line#*: }"; else add_pattern "tua voce n.$extra" "$line"; fi
+    if [[ "$line" == *": "* ]]; then add_pattern "your entry (${line%%: *})" "${line#*: }"; else add_pattern "your entry n.$extra" "$line"; fi
   done < .local/personal-patterns.txt
 fi
 
-# shellcheck disable=SC2016  # voluto: il $ dentro le parentesi quadre di sed è un carattere letterale da proteggere
+# shellcheck disable=SC2016  # intended: the $ inside sed's square brackets is a literal character to protect
 escape_ere() { printf '%s' "$1" | sed 's/[][\.*^$(){}?+|/]/\\&/g'; }
 checked=0; hits=0; labels=""
 while IFS=$'\t' read -r label value; do
@@ -118,96 +118,96 @@ while IFS=$'\t' read -r label value; do
   nmsgs="$(git log --all --oneline -E --grep="$re" 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$nfiles" -gt 0 ] || [ "$ncommits" -gt 0 ] || [ "$nmsgs" -gt 0 ]; then
     hits=$((hits + 1))
-    bad "$label: trovato in $nfiles file, in $ncommits commit della cronologia e in $nmsgs messaggi di commit (valore non mostrato)" \
-        "$( [ "$nfiles" -gt 0 ] && echo "toglilo dai file; " )$( { [ "$ncommits" -gt 0 ] || [ "$nmsgs" -gt 0 ]; } && echo "se è nella cronologia serve riscriverla (git filter-repo) oppure pubblicare un repository nuovo senza cronologia" )"
+    bad "$label: found in $nfiles files, in $ncommits history commits and in $nmsgs commit messages (value not shown)" \
+        "$( [ "$nfiles" -gt 0 ] && echo "remove it from the files; " )$( { [ "$ncommits" -gt 0 ] || [ "$nmsgs" -gt 0 ]; } && echo "if it is in the history you must rewrite it (git filter-repo) or publish a new repository without history" )"
   fi
 done < "$PATTERNS"
 if [ "$checked" -eq 0 ]; then
-  warn "nessuna voce personale da cercare" "scrivi le tue (nome, città, email...) in .local/personal-patterns.txt, una per riga"
+  warn "no personal entries to look for" "write yours (name, city, email...) in .local/personal-patterns.txt, one per line"
 elif [ "$hits" -eq 0 ]; then
-  ok "controllate $checked voci personali, nessuna trovata ($labels)"
+  ok "checked $checked personal entries, none found ($labels)"
 fi
-[ -f .local/personal-patterns.txt ] || printf '  (suggerimento: aggiungi le tue voci in .local/personal-patterns.txt, per esempio città, cognome, email secondaria)\n'
+[ -f .local/personal-patterns.txt ] || printf '  (tip: add your own entries in .local/personal-patterns.txt, for example city, surname, secondary email)\n'
 
-# controlli generici: indirizzi email, percorsi personali, token con il formato di Telegram
-# Ricerca letterale veloce, poi l'espressione solo sulle righe corte: su una riga lunghissima (file minimizzati, 1 MB)
-# l'espressione per le email impiegherebbe ore.
+# generic checks: email addresses, personal paths, tokens with the Telegram format
+# Fast literal search first, then the expression only on short lines: on a very long line (minified files, 1 MB)
+# the email expression would take hours.
 emails="$(git grep -I -n -F '@' -- . ':!package-lock.json' ':!tests' 2>/dev/null | awk 'length($0) < 400' \
   | grep -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' | grep -viE 'noreply|example\.|@anthropic\.com|git@github\.com' | cut -d: -f1,2 || true)"
-if [ -n "$emails" ]; then warn "indirizzi email nei file ($(printf '%s\n' "$emails" | wc -l | tr -d ' ')): $(printf '%s\n' "$emails" | head -5 | tr '\n' ' ')" "controlla che non siano tuoi"; else ok "nessun indirizzo email nei file"; fi
+if [ -n "$emails" ]; then warn "email addresses in the files ($(printf '%s\n' "$emails" | wc -l | tr -d ' ')): $(printf '%s\n' "$emails" | head -5 | tr '\n' ' ')" "check that they are not yours"; else ok "no email address in the files"; fi
 paths="$(git grep -I -n -F -e '/Users/' -e '/home/' -- . ':!package-lock.json' ':!tests' 2>/dev/null | awk 'length($0) < 400' \
   | grep -E '/(Users|home)/[a-z][a-z0-9_.-]+/' | cut -d: -f1,2 || true)"
-if [ -n "$paths" ]; then warn "percorsi personali nei file: $(printf '%s\n' "$paths" | head -5 | tr '\n' ' ')" "usa percorsi relativi o segnaposto"; else ok "nessun percorso personale nei file"; fi
+if [ -n "$paths" ]; then warn "personal paths in the files: $(printf '%s\n' "$paths" | head -5 | tr '\n' ' ')" "use relative paths or placeholders"; else ok "no personal path in the files"; fi
 tokens="$(git grep -I -n -E '[0-9]{8,10}:[A-Za-z0-9_-]{35}' -- . ':!package-lock.json' ':!tests' 2>/dev/null | cut -d: -f1,2 || true)"
-if [ -n "$tokens" ]; then bad "qualcosa con il formato di un token Telegram: $(printf '%s\n' "$tokens" | head -3 | tr '\n' ' ')" "toglilo e revoca il token con @BotFather"; else ok "nessun token con il formato di Telegram"; fi
+if [ -n "$tokens" ]; then bad "something with the format of a Telegram token: $(printf '%s\n' "$tokens" | head -3 | tr '\n' ' ')" "remove it and revoke the token with @BotFather"; else ok "no token with the Telegram format"; fi
 
-# ---------------------------------------------------------------- 5. autori dei commit
-section "Autori dei commit"
+# ---------------------------------------------------------------- 5. commit authors
+section "Commit authors"
 bad_mail=0
 while IFS= read -r mail; do
   [ -n "$mail" ] || continue
   case "$mail" in *@users.noreply.github.com|noreply@github.com) ;; *) bad_mail=$((bad_mail + 1)) ;; esac
 done < <(git log --all --format='%ae%n%ce' | sort -u)
 if [ "$bad_mail" -eq 0 ]; then
-  ok "tutti i commit usano un indirizzo noreply di GitHub"
+  ok "all commits use a GitHub noreply address"
 else
-  bad "$bad_mail indirizzi email non anonimi tra gli autori dei commit" "git config user.email <id>+<utente>@users.noreply.github.com; i commit vecchi vanno riscritti (git filter-repo)"
+  bad "$bad_mail non-anonymous email addresses among the commit authors" "git config user.email <id>+<user>@users.noreply.github.com; old commits must be rewritten (git filter-repo)"
 fi
 if [ -n "$gname" ] && [ "$gname" != "$lname" ] && git log --all --format='%an%n%cn' | sort -u | grep -qxF "$gname"; then
-  bad "il tuo nome in git (globale) compare come autore di alcuni commit" "usa nome e email solo per questo repository: git config user.name <utente>"
+  bad "your name in git (global) appears as the author of some commits" "use name and email only for this repository: git config user.name <user>"
 else
-  ok "nessun nome reale tra gli autori"
+  ok "no real name among the authors"
 fi
 
-# ---------------------------------------------------------------- 6. file grandi
-section "Dimensione"
+# ---------------------------------------------------------------- 6. large files
+section "Size"
 big="$(git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' \
   | awk '$1=="blob" && $2>1048576 {print $3}' | sort -u || true)"
-if [ -z "$big" ]; then ok "nessun file sopra 1 MB nella cronologia"; else warn "file sopra 1 MB nella cronologia: $(printf '%s\n' "$big" | head -3 | tr '\n' ' ')" "di solito non devono stare in git"; fi
+if [ -z "$big" ]; then ok "no file above 1 MB in the history"; else warn "files above 1 MB in the history: $(printf '%s\n' "$big" | head -3 | tr '\n' ' ')" "they usually must not be in git"; fi
 
-# ---------------------------------------------------------------- 7. file richiesti
-section "File di un repository pubblico"
+# ---------------------------------------------------------------- 7. required files
+section "Files of a public repository"
 for required in LICENSE README.md SECURITY.md CONTRIBUTING.md THIRD_PARTY.md .gitignore .env.example .github/workflows/ci.yml; do
-  if git ls-files --error-unmatch "$required" >/dev/null 2>&1; then ok "$required"; else bad "manca $required"; fi
+  if git ls-files --error-unmatch "$required" >/dev/null 2>&1; then ok "$required"; else bad "missing $required"; fi
 done
 if git ls-files --error-unmatch .env.example >/dev/null 2>&1; then
   with_values="$(git show HEAD:.env.example 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*=.+' || true)"
-  if [ -z "$with_values" ]; then ok ".env.example senza valori"; else bad ".env.example contiene valori" "devono restare vuoti"; fi
+  if [ -z "$with_values" ]; then ok ".env.example without values"; else bad ".env.example contains values" "they must stay empty"; fi
 fi
-if git show HEAD:README.md 2>/dev/null | grep -qi "avvertenz"; then ok "il README ha le avvertenze"; else warn "il README non ha una sezione di avvertenze"; fi
-if git show HEAD:README.md 2>/dev/null | grep -qi "uso responsabile"; then ok "il README ha la sezione sull'uso responsabile e i termini"; else bad "il README non ha la sezione \"Uso responsabile e termini\"" "serve prima di invitare altri a usarlo"; fi
+if git show HEAD:README.md 2>/dev/null | grep -qiE "warning|avvertenz"; then ok "the README has the warnings"; else warn "the README has no warnings section"; fi
+if git show HEAD:README.md 2>/dev/null | grep -qiE "responsible use|uso responsabile"; then ok "the README has the responsible use and terms section"; else bad "the README has no \"Responsible use and terms\" section" "it is needed before inviting others to use it"; fi
 if git show HEAD:.github/workflows/ci.yml 2>/dev/null | grep -qE 'uses: .+@[0-9a-f]{40}'; then
-  if git show HEAD:.github/workflows/ci.yml | grep -E 'uses:' | grep -vqE '@[0-9a-f]{40}'; then warn "nella CI ci sono azioni non fissate per codice del commit"; else ok "azioni della CI fissate per codice del commit"; fi
+  if git show HEAD:.github/workflows/ci.yml | grep -E 'uses:' | grep -vqE '@[0-9a-f]{40}'; then warn "the CI has actions not pinned by commit hash"; else ok "CI actions pinned by commit hash"; fi
 fi
 
-# ---------------------------------------------------------------- 8. test
-section "Test"
+# ---------------------------------------------------------------- 8. tests
+section "Tests"
 if [ "$SKIP_TESTS" -eq 1 ]; then
-  warn "test saltati (--skip-tests)"
+  warn "tests skipped (--skip-tests)"
 elif "$ROOT/tests/run.sh" >/dev/null 2>&1; then
-  ok "sintassi, shellcheck e test passano"
+  ok "syntax, shellcheck and tests pass"
 else
-  bad "i test non passano" "lancia tests/run.sh per i dettagli"
+  bad "the tests do not pass" "run tests/run.sh for the details"
 fi
 
 # ---------------------------------------------------------------- 9. GitHub
 section "GitHub"
 if command -v gh >/dev/null 2>&1 && vis="$(gh repo view --json visibility,url -q '.visibility + " " + .url' 2>/dev/null)" && [ -n "$vis" ]; then
-  printf 'i il repository è: %s\n' "$vis"
+  printf 'i the repository is: %s\n' "$vis"
 else
-  printf 'i non riesco a leggere la visibilità su GitHub (gh non configurato o nessun repository remoto)\n'
+  printf 'i I cannot read the visibility on GitHub (gh not configured or no remote repository)\n'
 fi
 
-# ---------------------------------------------------------------- fine
+# ---------------------------------------------------------------- end
 cat <<'EOF'
 
-Da fare A MANO prima di renderlo pubblico (non si possono controllare da qui):
- - Leggi tu i termini di Anthropic (e di Telegram), come dice la sezione "Uso responsabile e termini" del README: possono cambiare e il README non li sostituisce.
- - Attiva la verifica in due passaggi sul tuo account GitHub.
- - Rileggi README e SECURITY.md con gli occhi di uno sconosciuto.
- - Quando è tutto a posto: gh repo edit --visibility public --accept-visibility-change-consequences
- - Dopo: su GitHub, Settings > Code security, attiva "Private vulnerability reporting" e la protezione dai segreti (secret scanning, push protection).
+To do BY HAND before making it public (they cannot be checked from here):
+ - Read Anthropic's (and Telegram's) terms yourself, as the README's "Responsible use and terms" section says: they can change and the README does not replace them.
+ - Turn on two-step verification on your GitHub account.
+ - Re-read the README and SECURITY.md through the eyes of a stranger.
+ - When everything is fine: gh repo edit --visibility public --accept-visibility-change-consequences
+ - Afterwards: on GitHub, Settings > Code security, turn on "Private vulnerability reporting" and secret protection (secret scanning, push protection).
 EOF
-printf '\nRiepilogo: %d ok, %d avvisi, %d problemi.\n' "$oks" "$warnings" "$problems"
-if [ "$problems" -gt 0 ]; then echo "Sistema i problemi (✘) e rilancia scripts/prepublish-check.sh."; exit 1; fi
+printf '\nSummary: %d ok, %d warnings, %d problems.\n' "$oks" "$warnings" "$problems"
+if [ "$problems" -gt 0 ]; then echo "Fix the problems (✘) and run scripts/prepublish-check.sh again."; exit 1; fi
 exit 0

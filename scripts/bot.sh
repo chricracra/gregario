@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Avvia Gregario in primo piano (Claude Code + canale Telegram).
-# - legge SOLO TELEGRAM_BOT_TOKEN dal file .env (il token non passa mai in chat)
-# - sposta lo stato del plugin (allowlist, posta in arrivo) in .local/telegram/
-# Usalo direttamente la prima volta per approvare le finestre di fiducia;
-# poi usa scripts/start.sh per tenerlo attivo dentro tmux.
+# Starts Gregario in the foreground (Claude Code + Telegram channel).
+# - reads ONLY TELEGRAM_BOT_TOKEN from the .env file (the token never goes through chat)
+# - moves the plugin state (allowlist, inbox) to .local/telegram/
+# Use it directly the first time to approve the trust prompts;
+# then use scripts/start.sh to keep it running inside tmux.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,31 +11,31 @@ cd "$ROOT"
 # shellcheck source=lib-env.sh
 source "$ROOT/scripts/lib-env.sh"
 
-# Solo il login normale di Claude Code (abbonamento): scarta chiavi API e token a lunga durata,
-# così non si addebita mai l'API per sbaglio e nessun token di login finisce nell'ambiente.
+# Only the normal Claude Code login (personal account): discards API keys and long-lived tokens,
+# so the API is never billed by mistake and no login token ends up in the environment.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
 ensure_local_dirs
 
 if [ ! -f .env ]; then
-  echo "Manca il file .env: copia .env.example in .env e inserisci il token del bot." >&2
+  echo "The .env file is missing: copy .env.example to .env and enter the bot token." >&2
   exit 1
 fi
 
-# Avviso (non modifico il tuo file): il .env dovrebbe essere leggibile solo da te
-# shellcheck disable=SC2012  # nome file fisso: ls -l è il modo portatile (macOS e Linux) per leggere i permessi
+# Warning (I do not modify your file): .env should be readable only by you
+# shellcheck disable=SC2012  # fixed file name: ls -l is the portable way (macOS and Linux) to read permissions
 if [ "$(ls -l .env | cut -c5-10)" != "------" ]; then
-  echo "Consiglio: lancia 'chmod 600 .env' (ora altri utenti di questo computer potrebbero leggerlo)." >&2
+  echo "Advice: run 'chmod 600 .env' (right now other users of this computer might be able to read it)." >&2
 fi
 
 token="$(read_env_var TELEGRAM_BOT_TOKEN || true)"
 
 if [ -z "$token" ]; then
-  echo "TELEGRAM_BOT_TOKEN è vuoto o manca in .env" >&2
+  echo "TELEGRAM_BOT_TOKEN is empty or missing in .env" >&2
   exit 1
 fi
 if ! [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; then
-  echo "Il valore di TELEGRAM_BOT_TOKEN non ha il formato di un token Telegram (numeri:lettere)." >&2
-  echo "Controlla .env: niente spazi dentro il valore, niente testo in più. Lancia scripts/check-telegram.sh." >&2
+  echo "The value of TELEGRAM_BOT_TOKEN does not have the format of a Telegram token (numbers:letters)." >&2
+  echo "Check .env: no spaces inside the value, no extra text. Run scripts/check-telegram.sh." >&2
   exit 1
 fi
 
@@ -44,16 +44,16 @@ export TELEGRAM_STATE_DIR="$ROOT/.local/telegram"
 mkdir -p "$TELEGRAM_STATE_DIR"
 chmod 700 "$ROOT/.local" "$TELEGRAM_STATE_DIR"
 
-# --permission-mode manual: ogni azione che richiede un permesso viene chiesta a te
-# (nel terminale o, per Bash/Write/Edit, anche su Telegram). Mai bypass, mai "auto".
-# Velocità e consumi: impegno del modello (low|medium|high|xhigh|max), default medium, e modello opzionale.
-# Si cambiano nel .env con GREGARIO_EFFORT e GREGARIO_MODEL (per esempio haiku per risposte più rapide).
+# --permission-mode manual: every action that needs a permission is asked of you
+# (in the terminal or, for Bash/Write/Edit, also on Telegram). Never bypass, never "auto".
+# Speed and consumption: model effort (low|medium|high|xhigh|max), default medium, and an optional model.
+# They are changed in .env with GREGARIO_EFFORT and GREGARIO_MODEL (for example haiku for faster answers).
 effort="$(read_env_var GREGARIO_EFFORT || true)"; effort="${effort:-medium}"
 model="$(read_env_var GREGARIO_MODEL || true)"
-case "$effort" in low|medium|high|xhigh|max) ;; *) echo "GREGARIO_EFFORT non valido: $effort (low, medium, high, xhigh, max)" >&2; exit 1 ;; esac
+case "$effort" in low|medium|high|xhigh|max) ;; *) echo "Invalid GREGARIO_EFFORT: $effort (low, medium, high, xhigh, max)" >&2; exit 1 ;; esac
 extra=(--effort "$effort")
 if [ -n "$model" ]; then
-  [[ "$model" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "GREGARIO_MODEL non valido: $model" >&2; exit 1; }
+  [[ "$model" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid GREGARIO_MODEL: $model" >&2; exit 1; }
   extra+=(--model "$model")
 fi
 

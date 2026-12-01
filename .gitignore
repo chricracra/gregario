@@ -1,27 +1,28 @@
-# --- Segreti ---
+# --- Secrets ---
 .env
 .env.*
 !.env.example
 
-# --- Dati personali e di runtime (restano solo in locale) ---
+# --- Personal and runtime data (they stay local only) ---
 .local/
 logs/
 *.log
 CLAUDE.local.md
 .claude/settings.local.json
 
-# --- Profilo browser, browser scaricato, memoria (per sicurezza, anche fuori da .local/) ---
+# --- Browser profile, downloaded browser, memory (to be safe, also outside .local/) ---
 .browser-profile/
 browser-profile/
 .browsers/
 memory/
+memory*.md
 memoria*.md
 
-# --- File generati da template (contengono percorsi personali) ---
+# --- Files generated from templates (they contain personal paths) ---
 launchd/*.plist
 !launchd/*.plist.template
 
-# --- Varie ---
+# --- Misc ---
 node_modules/
 .DS_Store
 *.swp
@@ -30,5 +31,5 @@ node_modules/
 __pycache__/
 *.pyc
 
-# --- Procedure insegnate dal proprietario (personali) ---
+# --- Procedures taught by the owner (personal) ---
 .claude/skills/u-*/

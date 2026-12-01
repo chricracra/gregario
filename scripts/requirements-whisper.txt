@@ -1,4 +1,4 @@
-# Motore di trascrizione dei vocali portabile (macOS e Linux, anche ARM64). Versioni fissate.
+# Portable voice transcription engine (macOS and Linux, also ARM64). Pinned versions.
 faster-whisper==1.2.1
-# faster-whisper 1.2.1 dichiara "av>=11" ma NON funziona con av 19 (errore: metadata_errors). Verificato con 17.1.0 (esiste anche per Python 3.10 di Ubuntu 22.04).
+# faster-whisper 1.2.1 declares "av>=11" but does NOT work with av 19 (error: metadata_errors). Verified with 17.1.0 (it also exists for Ubuntu 22.04's Python 3.10).
 av==17.1.0

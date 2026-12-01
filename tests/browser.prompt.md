@@ -1,10 +1,10 @@
-Hai a disposizione un browser (strumenti browser_navigate, browser_snapshot, browser_close).
-Compito di prova su un sito pubblico:
+You have a browser available (tools browser_navigate, browser_snapshot, browser_close).
+Test task on a public site:
 
-1. Apri https://example.com/robots.txt e riporta cosa dice (oppure che non esiste).
-   Se vieta l'accesso alla pagina principale, fermati e dillo.
-2. Apri https://example.com e riporta il titolo della pagina e il testo del primo paragrafo.
-3. Chiudi il browser.
+1. Open https://example.com/robots.txt and report what it says (or that it does not exist).
+   If it forbids access to the main page, stop and say so.
+2. Open https://example.com and report the page title and the text of the first paragraph.
+3. Close the browser.
 
-Regole: non cliccare, non scrivere in nessun campo, non aprire altri siti.
-Rispondi in italiano, in modo breve, con tre voci: robots.txt, titolo, primo paragrafo.
+Rules: do not click, do not type in any field, do not open other sites.
+Answer in English, briefly, with three items: robots.txt, title, first paragraph.

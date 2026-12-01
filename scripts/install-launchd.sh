@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Gestisce su macOS (launchd) la routine delle 8 ("morning", default) e il controllo periodico delle
-# routine create da Telegram ("tick", ogni 5 minuti).
-#   scripts/install-launchd.sh install [morning|tick]     genera il plist dal modello e lo attiva
-#   scripts/install-launchd.sh run [morning|tick]         lo lancia subito tramite launchd (per provarlo)
-#   scripts/install-launchd.sh status [morning|tick]      mostra lo stato
-#   scripts/install-launchd.sh uninstall [morning|tick]   disattiva e rimuove
-# Scrive in ~/Library/LaunchAgents (fuori dal progetto): lancialo solo dopo aver dato il tuo ok.
+# Manages on macOS (launchd) the 8 o'clock routine ("morning", default) and the periodic check of the
+# routines created from Telegram ("tick", every 5 minutes).
+#   scripts/install-launchd.sh install [morning|tick]     generates the plist from the template and activates it
+#   scripts/install-launchd.sh run [morning|tick]         starts it right away through launchd (to try it)
+#   scripts/install-launchd.sh status [morning|tick]      shows the status
+#   scripts/install-launchd.sh uninstall [morning|tick]   deactivates and removes it
+# Writes to ~/Library/LaunchAgents (outside the project): run it only after giving your ok.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JOB="${2:-morning}"
-[[ "$JOB" =~ ^(morning|tick)$ ]] || { echo "Lavoro non valido: $JOB (usa morning oppure tick)" >&2; exit 2; }
+[[ "$JOB" =~ ^(morning|tick)$ ]] || { echo "Invalid job: $JOB (use morning or tick)" >&2; exit 2; }
 LABEL="com.gregario.$JOB"
 TEMPLATE="$ROOT/launchd/$LABEL.plist.template"
-GENERATED="$ROOT/launchd/$LABEL.plist"          # ignorato da git (contiene percorsi personali)
+GENERATED="$ROOT/launchd/$LABEL.plist"          # ignored by git (contains personal paths)
 TARGET="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 
 case "${1:-}" in
   install)
     CLAUDE_BIN="$(command -v claude || true)"
-    [ -n "$CLAUDE_BIN" ] || { echo "claude non trovato nel PATH" >&2; exit 1; }
+    [ -n "$CLAUDE_BIN" ] || { echo "claude not found in the PATH" >&2; exit 1; }
     mkdir -p "$ROOT/.local/logs" "$HOME/Library/LaunchAgents"
     ROOT="$ROOT" CLAUDE_BIN="$CLAUDE_BIN" HOME_DIR="$HOME" TEMPLATE="$TEMPLATE" GENERATED="$GENERATED" python3 -I - <<'PY'
 import os
@@ -36,22 +36,22 @@ PY
     cp "$GENERATED" "$TARGET"
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
     launchctl bootstrap "$DOMAIN" "$TARGET"
-    echo "Attivato '$JOB' ($TARGET)"
+    echo "Activated '$JOB' ($TARGET)"
     ;;
   run)
     launchctl kickstart -k "$DOMAIN/$LABEL"
-    echo "'$JOB' avviato da launchd. Controlla i log in .local/logs/ oppure /stato."
+    echo "'$JOB' started by launchd. Check the logs in .local/logs/ or /status."
     ;;
   status)
-    launchctl print "$DOMAIN/$LABEL" 2>&1 | grep -E "state|last exit code|runs|program|Hour|Minute" || echo "Non attiva."
+    launchctl print "$DOMAIN/$LABEL" 2>&1 | grep -E "state|last exit code|runs|program|Hour|Minute" || echo "Not active."
     ;;
   uninstall)
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
     rm -f "$TARGET" "$GENERATED"
-    echo "'$JOB' rimosso."
+    echo "'$JOB' removed."
     ;;
   *)
-    echo "Uso: scripts/install-launchd.sh {install|run|status|uninstall} [morning|tick]" >&2
+    echo "Usage: scripts/install-launchd.sh {install|run|status|uninstall} [morning|tick]" >&2
     exit 2
     ;;
 esac

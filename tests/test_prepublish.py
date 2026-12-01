@@ -1,5 +1,5 @@
-"""Test di scripts/prepublish-check.sh su repository temporanei (nessuna rete, niente gitleaks, niente test annidati).
-Si lanciano con:  python3 -m unittest discover -s tests -v
+"""Tests of scripts/prepublish-check.sh on temporary repositories (no network, no gitleaks, no nested tests).
+Run them with:  python3 -m unittest discover -s tests -v
 """
 import os
 import shutil
@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PERSON = "Mario Rossi"                               # identità "globale" finta
-PERSON_MAIL = "mario.rossi@mail-privata.test"
+PERSON = "Jane Doe"                                  # fake "global" identity
+PERSON_MAIL = "jane.doe@private-mail.test"
 NOREPLY = "1+octocat@users.noreply.github.com"
 PIN = "0123456789abcdef0123456789abcdef01234567"
 
@@ -32,10 +32,10 @@ class PrepublishBase(unittest.TestCase):
         self.git("config", "user.name", "octocat")
         self.git("config", "user.email", NOREPLY)
         self.write(".gitignore", "scripts/\n.local/\n.env\n")
-        self.write("README.md", "# Prova\n\n## Avvertenze\nSoftware sperimentale.\n\n## Uso responsabile e termini\nLeggi i termini.\n\n## Licenza\nMIT\n")
+        self.write("README.md", "# Test\n\n## Warnings\nExperimental software.\n\n## Responsible use and terms\nRead the terms.\n\n## License\nMIT\n")
         for name in ("LICENSE", "SECURITY.md", "CONTRIBUTING.md", "THIRD_PARTY.md"):
-            self.write(name, "contenuto di %s\n" % name)
-        self.write(".env.example", "# esempio\nTOKEN=\n")
+            self.write(name, "content of %s\n" % name)
+        self.write(".env.example", "# example\nTOKEN=\n")
         self.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@%s\n" % PIN)
         self.commit("base")
 
@@ -51,10 +51,10 @@ class PrepublishBase(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def commit(self, message, env=None, force=()):
-        """Salva tutto ciò che git non ignora; `force` aggiunge a mano file ignorati (per simulare uno sbaglio)."""
+        """Saves everything git does not ignore; `force` adds ignored files by hand (to simulate a mistake)."""
         for path in force:
             self.git("add", "-f", path, env=env)
-        self.git("add", "-A", ".", env=env)                      # scripts/ e .local/ sono nel .gitignore del repository di prova
+        self.git("add", "-A", ".", env=env)                      # scripts/ and .local/ are in the test repository's .gitignore
         self.git("commit", "-q", "--allow-empty", "-m", message, env=env)
 
     def check(self, *flags):
@@ -67,136 +67,136 @@ class TestPrepublish(PrepublishBase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("✘", result.stdout)
         self.assertIn(text, result.stdout)
-        self.assertNotIn(PERSON, result.stdout)                  # il valore personale non si stampa mai
+        self.assertNotIn(PERSON, result.stdout)                  # the personal value is never printed
         self.assertNotIn(PERSON_MAIL, result.stdout)
 
-    def test_repository_pulito(self):
+    def test_clean_repository(self):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("0 problemi", result.stdout)
+        self.assertIn("0 problems", result.stdout)
         self.assertNotIn("✘", result.stdout)
-        self.assertIn("controllate", result.stdout)
-        self.assertIn("nome in git (globale)", result.stdout)
+        self.assertIn("checked", result.stdout)
+        self.assertIn("name in git (global)", result.stdout)
 
-    def test_env_tracciato(self):
-        self.write(".env", "TOKEN=segreto\n")
-        self.commit("sbaglio", force=[".env"])
-        self.assertFails(self.check(), "tracciato da git: .env")
+    def test_tracked_env(self):
+        self.write(".env", "TOKEN=secret\n")
+        self.commit("mistake", force=[".env"])
+        self.assertFails(self.check(), "tracked by git: .env")
 
-    def test_dati_locali_tracciati(self):
-        self.write(".local/dati.txt", "x\n")
+    def test_tracked_local_data(self):
+        self.write(".local/data.txt", "x\n")
         self.write(".claude/settings.local.json", "{}\n")
-        self.commit("sbaglio", force=[".local/dati.txt"])
+        self.commit("mistake", force=[".local/data.txt"])
         out = self.check().stdout
-        self.assertIn("tracciato da git: .local/dati.txt", out)
-        self.assertIn("tracciato da git: .claude/settings.local.json", out)
+        self.assertIn("tracked by git: .local/data.txt", out)
+        self.assertIn("tracked by git: .claude/settings.local.json", out)
 
-    def test_nome_reale_in_un_file(self):
-        self.write("docs.md", "Scritto da %s per gli amici\n" % PERSON)
-        self.commit("aggiunge docs")
+    def test_real_name_in_a_file(self):
+        self.write("docs.md", "Written by %s for friends\n" % PERSON)
+        self.commit("adds docs")
         result = self.check()
-        self.assertFails(result, "nome in git (globale): trovato in 1 file")
-        self.assertIn("in 1 commit della cronologia", result.stdout)
+        self.assertFails(result, "name in git (global): found in 1 files")
+        self.assertIn("in 1 history commits", result.stdout)
 
-    def test_dato_solo_nella_cronologia(self):
-        self.write("docs.md", "Scritto da %s\n" % PERSON)
-        self.commit("aggiunge")
+    def test_data_only_in_the_history(self):
+        self.write("docs.md", "Written by %s\n" % PERSON)
+        self.commit("adds")
         (self.repo / "docs.md").unlink()
-        self.commit("toglie")
+        self.commit("removes")
         result = self.check()
-        self.assertFails(result, "trovato in 0 file, in 2 commit della cronologia")
+        self.assertFails(result, "found in 0 files, in 2 history commits")
         self.assertIn("git filter-repo", result.stdout)
 
-    def test_voce_personale_dell_utente(self):
+    def test_personal_entry_of_the_user(self):
         (self.repo / ".local").mkdir(exist_ok=True)
-        (self.repo / ".local" / "personal-patterns.txt").write_text("# le mie voci\ncittà: Springfield\nQuartiereSegreto\n", encoding="utf-8")
-        self.write("note.md", "Abito a Springfield, nel QuartiereSegreto, da anni\n")
+        (self.repo / ".local" / "personal-patterns.txt").write_text("# my entries\ncity: Springfield\nSecretNeighborhood\n", encoding="utf-8")
+        self.write("note.md", "I live in Springfield, in SecretNeighborhood, for years\n")
         self.commit("note")
         result = self.check()
-        self.assertFails(result, "tua voce (città): trovato in 1 file")
+        self.assertFails(result, "your entry (city): found in 1 files")
         self.assertNotIn("Springfield", result.stdout)
-        self.assertNotIn("QuartiereSegreto", result.stdout)
-        self.assertIn("tua voce n.2", result.stdout)
+        self.assertNotIn("SecretNeighborhood", result.stdout)
+        self.assertIn("your entry n.2", result.stdout)
 
-    def test_voce_con_caratteri_speciali_e_confini_di_parola(self):
+    def test_entry_with_special_characters_and_word_boundaries(self):
         (self.repo / ".local").mkdir(exist_ok=True)
-        (self.repo / ".local" / "personal-patterns.txt").write_text("nome: pino\n", encoding="utf-8")
-        self.write("a.md", "il progetto pinocchio è pubblico\n")      # "pino" dentro un'altra parola: NON è un riscontro
+        (self.repo / ".local" / "personal-patterns.txt").write_text("name: pino\n", encoding="utf-8")
+        self.write("a.md", "the pinocchio project is public\n")      # "pino" inside another word is NOT a match
         self.commit("a")
         self.assertEqual(self.check().returncode, 0)
-        self.write("b.md", "scrivimi: pino.\n")                          # parola intera: è un riscontro
+        self.write("b.md", "write me: pino.\n")                          # whole word: it is a match
         self.commit("b")
-        self.assertFails(self.check(), "tua voce (nome): trovato in 1 file")
+        self.assertFails(self.check(), "your entry (name): found in 1 files")
 
-    def test_dato_personale_in_un_messaggio_di_commit(self):
-        self.commit("Aggiunge le note di %s" % PERSON)
+    def test_personal_data_in_a_commit_message(self):
+        self.commit("Adds the notes of %s" % PERSON)
         result = self.check()
-        self.assertFails(result, "trovato in 0 file, in 0 commit della cronologia e in 1 messaggi di commit")
+        self.assertFails(result, "found in 0 files, in 0 history commits and in 1 commit messages")
         self.assertIn("git filter-repo", result.stdout)
 
-    def test_autore_con_email_non_anonima(self):
-        env = dict(self.env, GIT_AUTHOR_EMAIL="vera@casa-mia.test", GIT_COMMITTER_EMAIL="vera@casa-mia.test")
+    def test_author_with_non_anonymous_email(self):
+        env = dict(self.env, GIT_AUTHOR_EMAIL="vera@my-home.test", GIT_COMMITTER_EMAIL="vera@my-home.test")
         self.write("x.txt", "x\n")
-        self.commit("con email vera", env=env)
-        self.assertFails(self.check(), "indirizzi email non anonimi tra gli autori")
+        self.commit("with a real email", env=env)
+        self.assertFails(self.check(), "non-anonymous email addresses among the commit authors")
 
-    def test_nome_reale_come_autore(self):
+    def test_real_name_as_author(self):
         env = dict(self.env, GIT_AUTHOR_NAME=PERSON, GIT_COMMITTER_NAME=PERSON)
         self.write("x.txt", "x\n")
-        self.commit("con nome vero", env=env)
-        self.assertFails(self.check(), "compare come autore")
+        self.commit("with a real name", env=env)
+        self.assertFails(self.check(), "appears as the author")
 
-    def test_file_richiesti_mancanti(self):
+    def test_missing_required_files(self):
         self.git("rm", "-q", "SECURITY.md", "CONTRIBUTING.md")
-        self.commit("toglie")
+        self.commit("removes")
         out = self.check().stdout
-        self.assertIn("✘ manca SECURITY.md", out)
-        self.assertIn("✘ manca CONTRIBUTING.md", out)
+        self.assertIn("✘ missing SECURITY.md", out)
+        self.assertIn("✘ missing CONTRIBUTING.md", out)
 
-    def test_env_example_con_valori(self):
+    def test_env_example_with_values(self):
         self.write(".env.example", "TOKEN=123456\n")
-        self.commit("valore")
-        self.assertFails(self.check(), ".env.example contiene valori")
+        self.commit("value")
+        self.assertFails(self.check(), ".env.example contains values")
 
-    def test_token_con_formato_telegram(self):
+    def test_token_with_telegram_format(self):
         self.write("note.md", "token: %s\n" % ("123456789" + ":" + "A" * 35))
-        self.commit("sbaglio")
-        self.assertFails(self.check(), "formato di un token Telegram")
+        self.commit("mistake")
+        self.assertFails(self.check(), "format of a Telegram token")
 
-    def test_avvisi_che_non_bloccano(self):
-        self.write("contatti.md", "scrivimi a qualcuno@azienda-vera.org\npercorso /Users/mario/progetti/x\n")
-        (self.repo / "grande.bin").write_bytes(b"0" * (1024 * 1024 + 10))
-        self.commit("avvisi")
-        (self.repo / "locale.txt").write_text("non salvato", encoding="utf-8")        # modifica non salvata
-        self.git("add", "locale.txt")
+    def test_warnings_that_do_not_block(self):
+        self.write("contacts.md", "write to someone@real-company.org\npath /Users/mario/projects/x\n")
+        (self.repo / "big.bin").write_bytes(b"0" * (1024 * 1024 + 10))
+        self.commit("warnings")
+        (self.repo / "local.txt").write_text("not saved", encoding="utf-8")        # unsaved change
+        self.git("add", "local.txt")
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("! indirizzi email nei file", result.stdout)
-        self.assertIn("! percorsi personali nei file", result.stdout)
-        self.assertIn("! file sopra 1 MB", result.stdout)
-        self.assertIn("! ci sono modifiche non salvate", result.stdout)
+        self.assertIn("! email addresses in the files", result.stdout)
+        self.assertIn("! personal paths in the files", result.stdout)
+        self.assertIn("! files above 1 MB", result.stdout)
+        self.assertIn("! there are unsaved changes", result.stdout)
 
-    def test_readme_senza_sezione_sui_termini(self):
-        self.write("README.md", "# Prova\n\n## Avvertenze\nSoftware sperimentale.\n")
-        self.commit("toglie la sezione")
-        self.assertFails(self.check(), "non ha la sezione")
+    def test_readme_without_the_terms_section(self):
+        self.write("README.md", "# Test\n\n## Warnings\nExperimental software.\n")
+        self.commit("removes the section")
+        self.assertFails(self.check(), "no \"Responsible use and terms\" section")
 
-    def test_azioni_della_ci_non_fissate(self):
-        self.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@%s\n      - uses: altra/azione@v3\n" % PIN)
-        self.commit("non fissata")
-        self.assertIn("! nella CI ci sono azioni non fissate", self.check().stdout)
+    def test_ci_actions_not_pinned(self):
+        self.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@%s\n      - uses: other/action@v3\n" % PIN)
+        self.commit("not pinned")
+        self.assertIn("! the CI has actions not pinned", self.check().stdout)
 
-    def test_opzione_sconosciuta_e_aiuto(self):
-        bad = subprocess.run([str(self.repo / "scripts" / "prepublish-check.sh"), "--boh"], cwd=self.repo, env=self.env, capture_output=True, text=True)
+    def test_unknown_option_and_help(self):
+        bad = subprocess.run([str(self.repo / "scripts" / "prepublish-check.sh"), "--what"], cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)
         good = subprocess.run([str(self.repo / "scripts" / "prepublish-check.sh"), "--help"], cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(good.returncode, 0)
-        self.assertIn("non stampa mai il valore", good.stdout.replace("Non stampa mai", "non stampa mai"))
+        self.assertIn("never prints the value", good.stdout)
 
-    def test_promemoria_finale_a_mano(self):
+    def test_final_manual_reminder(self):
         out = self.check().stdout
-        self.assertIn("termini di Anthropic", out)
-        self.assertIn("verifica in due passaggi", out)
+        self.assertIn("Anthropic's", out)
+        self.assertIn("two-step verification", out)
         self.assertIn("--visibility public", out)
 
 

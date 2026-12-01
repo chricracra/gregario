@@ -1,43 +1,43 @@
 #!/usr/bin/env bash
-# Controlla il bot Telegram senza mai stampare il token.
-# Mostra solo: se il formato del token è corretto, se Telegram lo accetta, lo username
-# pubblico del bot, se c'è un webhook e quanti messaggi sono in attesa di essere ritirati.
+# Checks the Telegram bot without ever printing the token.
+# It only shows: whether the token format is correct, whether Telegram accepts it, the bot's
+# public username, whether there is a webhook and how many messages are waiting to be picked up.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=lib-env.sh
 source "$ROOT/scripts/lib-env.sh"
 
-[ -f .env ] || { echo "Manca .env"; exit 1; }
+[ -f .env ] || { echo ".env is missing"; exit 1; }
 token="$(read_env_var TELEGRAM_BOT_TOKEN || true)"
-[ -n "$token" ] || { echo "TELEGRAM_BOT_TOKEN è vuoto o manca in .env"; exit 1; }
+[ -n "$token" ] || { echo "TELEGRAM_BOT_TOKEN is empty or missing in .env"; exit 1; }
 
-echo "Lunghezza del token (dopo aver tolto spazi e virgolette): ${#token} caratteri"
+echo "Token length (after removing spaces and quotes): ${#token} characters"
 if ! [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; then
-  echo "FORMATO NON VALIDO: un token è fatto di numeri, due punti e lettere/numeri, senza spazi."
-  [[ "$token" =~ [[:space:]] ]] && echo " - ci sono spazi dentro il valore"
-  [[ "$token" == *:* ]] || echo " - mancano i due punti ':'"
-  LC_ALL=C grep -q '[^ -~]' <<<"$token" && echo " - ci sono caratteri strani (non ASCII): ricopia il token da BotFather"
+  echo "INVALID FORMAT: a token is made of numbers, a colon and letters/numbers, with no spaces."
+  [[ "$token" =~ [[:space:]] ]] && echo " - there are spaces inside the value"
+  [[ "$token" == *:* ]] || echo " - the colon ':' is missing"
+  LC_ALL=C grep -q '[^ -~]' <<<"$token" && echo " - there are strange (non-ASCII) characters: copy the token again from BotFather"
   exit 1
 fi
 
-call() {  # il token passa da stdin a curl, non compare nei comandi visibili
+call() {  # the token goes through stdin to curl, it does not appear in visible commands
   printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$token" "$1" \
-    | curl -s --max-time 15 --config - || echo '{"ok":false,"description":"rete non raggiungibile"}'
+    | curl -s --max-time 15 --config - || echo '{"ok":false,"description":"network unreachable"}'
 }
 
 echo "--- getMe ---"
 call getMe | python3 -I -c "
 import sys, json
 d = json.load(sys.stdin)
-print('token accettato da Telegram:', d.get('ok'))
-if d.get('ok'): print('username del bot: @' + d['result']['username'])
-else: print('errore:', d.get('description'))"
+print('token accepted by Telegram:', d.get('ok'))
+if d.get('ok'): print('bot username: @' + d['result']['username'])
+else: print('error:', d.get('description'))"
 echo "--- getWebhookInfo ---"
 call getWebhookInfo | python3 -I -c "
 import sys, json
 d = json.load(sys.stdin)
 r = d.get('result', {})
-print('webhook impostato:', bool(r.get('url')))
-print('messaggi in attesa di essere ritirati:', r.get('pending_update_count'))
-if r.get('last_error_message'): print('ultimo errore Telegram:', r['last_error_message'])"
+print('webhook set:', bool(r.get('url')))
+print('messages waiting to be picked up:', r.get('pending_update_count'))
+if r.get('last_error_message'): print('last Telegram error:', r['last_error_message'])"

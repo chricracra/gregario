@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Test del browser: claude -p apre un sito pubblico (example.com) con Playwright MCP.
-# Non invia nulla su Telegram: stampa il risultato qui.
+# Browser test: claude -p opens a public site (example.com) with Playwright MCP.
+# It sends nothing on Telegram: it prints the result here.
 #
-# Il modello può usare SOLO tre strumenti del browser (navigate, snapshot, close).
-# Niente Bash, niente file, nessuna sessione salvata, nessun permesso richiesto (se serve altro, viene rifiutato).
-# Nota: il profilo del browser è usato da una sola istanza alla volta: se il bot sta usando il browser, aspetta.
+# The model can use ONLY three browser tools (navigate, snapshot, close).
+# No Bash, no files, no saved session, no permission asked (if anything else is needed, it is refused).
+# Note: the browser profile is used by one instance at a time: if the bot is using the browser, wait.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=lib-env.sh
-source "$ROOT/scripts/lib-env.sh"   # solo per il PATH
+source "$ROOT/scripts/lib-env.sh"   # only for the PATH
 
-# Solo il login normale di Claude Code (abbonamento), mai chiavi API (con -p verrebbero usate a pagamento).
+# Only the normal Claude Code login (personal account), never API keys (with -p they would be used pay per use).
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
 
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
-[ -n "$CLAUDE_BIN" ] || { echo "claude non trovato" >&2; exit 1; }
-[ -d node_modules/@playwright/mcp ] || { echo "Manca Playwright MCP: lancia 'npm ci --ignore-scripts'" >&2; exit 1; }
-[ -d .local/browsers ] || { echo "Manca il browser: lancia scripts/install-browser.sh" >&2; exit 1; }
+[ -n "$CLAUDE_BIN" ] || { echo "claude not found" >&2; exit 1; }
+[ -d node_modules/@playwright/mcp ] || { echo "Playwright MCP is missing: run 'npm ci --ignore-scripts'" >&2; exit 1; }
+[ -d .local/browsers ] || { echo "The browser is missing: run scripts/install-browser.sh" >&2; exit 1; }
 
 mkdir -p .local/logs .local/browser-profile .local/browser-output
 chmod 700 .local .local/logs .local/browser-profile
@@ -26,8 +26,8 @@ LOG=".local/logs/test-browser.log"
 
 TOOLS=(mcp__playwright__browser_navigate mcp__playwright__browser_snapshot mcp__playwright__browser_close)
 
-echo "Avvio il test del browser (può richiedere un minuto)..."
-# perl alarm = limite di 4 minuti (macOS non ha "timeout")
+echo "Starting the browser test (it may take a minute)..."
+# perl alarm = 4-minute limit (macOS has no "timeout")
 perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$(cat tests/browser.prompt.md)" \
   --restricted --tools "" \
   --mcp-config .mcp.json --strict-mcp-config \

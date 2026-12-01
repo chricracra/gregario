@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Lancia in locale gli stessi controlli della CI: sintassi, shellcheck (se disponibile) e test automatici.
+# Runs locally the same checks as the CI: syntax, shellcheck (if available) and automatic tests.
 #   tests/run.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-echo "== 1/3 Sintassi degli script"
+echo "== 1/3 Script syntax"
 for f in scripts/*.sh deploy/*.sh .githooks/pre-commit tests/run.sh; do bash -n "$f"; done
 echo "ok"
 
@@ -15,8 +15,8 @@ SC="$(command -v shellcheck || true)"
 if [ -n "$SC" ]; then
   "$SC" -x -P scripts scripts/*.sh deploy/*.sh .githooks/pre-commit tests/run.sh && echo "ok"
 else
-  echo "shellcheck non trovato: salto (installalo con: python3 -m pip install --target .local/pylibs shellcheck-py)"
+  echo "shellcheck not found: skipping (install it with: python3 -m pip install --target .local/pylibs shellcheck-py)"
 fi
 
-echo "== 3/3 Test automatici"
+echo "== 3/3 Automatic tests"
 python3 -m unittest discover -s tests

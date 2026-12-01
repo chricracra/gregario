@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Attiva gli hook git del progetto (solo per questo repository).
+# Activates the project's git hooks (for this repository only).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 chmod +x .githooks/pre-commit scripts/*.sh
 git config core.hooksPath .githooks
-echo "Hook attivato: ogni commit passa prima da scripts/scan-secrets.sh"
+echo "Hook activated: every commit first goes through scripts/scan-secrets.sh"

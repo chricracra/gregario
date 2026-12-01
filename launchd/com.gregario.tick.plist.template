@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Modello: scripts/install-launchd.sh sostituisce i segnaposto __...__ con i percorsi della tua macchina. -->
+<!-- Template: scripts/install-launchd.sh replaces the __...__ placeholders with the paths of your machine. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -14,7 +14,7 @@
   <key>WorkingDirectory</key>
   <string>__ROOT__</string>
 
-  <!-- Ogni 5 minuti (e all'avvio): controlla se qualche routine creata da Telegram deve partire. -->
+  <!-- Every 5 minutes (and at start): checks whether any routine created from Telegram has to run. -->
   <key>StartInterval</key>
   <integer>300</integer>
   <key>RunAtLoad</key>

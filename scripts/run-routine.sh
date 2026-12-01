@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Esegue una routine: claude -p scrive il testo, QUESTO script lo invia su Telegram.
-#   Uso:  scripts/run-routine.sh <nome> [--dry-run]
-#   Il prompt sta in routines/<nome>.prompt.md. Con --dry-run stampa il messaggio senza inviarlo.
+# Runs a routine: claude -p writes the text, THIS script sends it on Telegram.
+#   Usage:  scripts/run-routine.sh <name> [--dry-run]
+#   The prompt is in routines/<name>.prompt.md. With --dry-run it prints the message without sending it.
 #
-# Sicurezza:
-# - il modello non ha nessuno strumento (--tools "") e non vede mai il token: scrive solo testo;
-# - --permission-prompts none: tutto ciò che chiederebbe un permesso viene rifiutato, non si blocca;
-# - niente sessione salvata su disco (--no-session-persistence): nessuna trascrizione da cancellare;
-# - usa il login di Claude Code (abbonamento) tramite il programma ufficiale, mai --bare né chiavi API.
+# Security:
+# - the model has no tools (--tools "") and never sees the token: it only writes text;
+# - --permission-prompts none: anything that would ask for a permission is refused, it does not hang;
+# - no session saved to disk (--no-session-persistence): no transcript to delete;
+# - uses the Claude Code login (personal account) through the official program, never --bare or API keys.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,23 +15,23 @@ cd "$ROOT"
 # shellcheck source=lib-env.sh
 source "$ROOT/scripts/lib-env.sh"
 
-# Solo il login normale di Claude Code (abbonamento): con claude -p una ANTHROPIC_API_KEY presente
-# verrebbe usata sempre (a pagamento). La scartiamo, insieme ai token a lunga durata.
+# Only the normal Claude Code login (personal account): with claude -p an ANTHROPIC_API_KEY, if present,
+# would always be used (pay per use). We discard it, together with long-lived tokens.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
 ensure_local_dirs
 
 NAME="${1:-}"
 DRY=0; [ "${2:-}" = "--dry-run" ] && DRY=1
 if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
-  echo "Uso: scripts/run-routine.sh <nome> [--dry-run]   (nome: lettere minuscole, numeri, - e _)" >&2
+  echo "Usage: scripts/run-routine.sh <name> [--dry-run]   (name: lowercase letters, numbers, - and _)" >&2
   exit 2
 fi
-# Routine create da Telegram: .local/routines/<nome>.json. Routine di sistema: routines/<nome>.prompt.md
+# Routines created from Telegram: .local/routines/<name>.json. System routines: routines/<name>.prompt.md
 DYNAMIC=0; PROMPT_FILE="routines/$NAME.prompt.md"
 if [ -f "$ROOT/.local/routines/$NAME.json" ]; then
   DYNAMIC=1
 elif [ ! -f "$PROMPT_FILE" ]; then
-  echo "Manca la routine $NAME" >&2; exit 2
+  echo "Routine $NAME not found" >&2; exit 2
 fi
 
 LOG_DIR="$ROOT/.local/logs"
@@ -40,32 +40,32 @@ LOG="$LOG_DIR/routine-$NAME.log"
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"; }
 
 GREG="$ROOT/scripts/gregario.sh"
-# Registro delle esecuzioni (serve a /stato). Con --dry-run non registra nulla.
+# Run log (used by /status). With --dry-run nothing is recorded.
 record() { [ "$DRY" -eq 1 ] || "$GREG" log-run "$NAME" "$@" || true; }
 
-# Pausa: se il proprietario ha scritto /pausa, la routine non parte
+# Pause: if the owner wrote /pause, the routine does not run
 if [ "$DRY" -eq 0 ] && "$GREG" is-paused; then
-  log "in pausa: routine saltata"; record skipped "in pausa"; exit 0
+  log "paused: routine skipped"; record skipped "paused"; exit 0
 fi
 
-# --- chi sono e dove scrivo (mai stampati) ---
+# --- who I am and where I write (never printed) ---
 token="$(read_env_var TELEGRAM_BOT_TOKEN || true)"
 chat="$(read_env_var TELEGRAM_CHAT_ID || true)"
 if [ -z "$chat" ] && [ -f .local/telegram/access.json ]; then
-  # Senza TELEGRAM_CHAT_ID nel .env: uso l'unico utente dell'allowlist (in chat privata chat_id = id utente)
+  # Without TELEGRAM_CHAT_ID in .env: use the only user in the allowlist (in a private chat chat_id = user id)
   chat="$(python3 -I -c "
 import json
 a = json.load(open('.local/telegram/access.json')).get('allowFrom', [])
 print(a[0] if len(a) == 1 else '')" 2>/dev/null || true)"
 fi
 if [ "$DRY" -eq 0 ] && [ -z "${GREGARIO_SEND_STDOUT:-}" ]; then
-  if ! [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; then log "ERRORE: token mancante o non valido in .env"; record error "token Telegram mancante o non valido"; echo "Token Telegram mancante o non valido in .env" >&2; exit 1; fi
-  if ! [[ "$chat" =~ ^-?[0-9]+$ ]]; then log "ERRORE: chat id mancante (TELEGRAM_CHAT_ID o allowlist con un solo utente)"; record error "chat id Telegram non trovato"; echo "Chat id Telegram non trovato" >&2; exit 1; fi
+  if ! [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; then log "ERROR: token missing or invalid in .env"; record error "Telegram token missing or invalid"; echo "Telegram token missing or invalid in .env" >&2; exit 1; fi
+  if ! [[ "$chat" =~ ^-?[0-9]+$ ]]; then log "ERROR: chat id missing (TELEGRAM_CHAT_ID or allowlist with a single user)"; record error "Telegram chat id not found"; echo "Telegram chat id not found" >&2; exit 1; fi
 fi
 
-send_telegram() {  # il token passa da stdin a curl: non compare mai tra gli argomenti dei processi
+send_telegram() {  # the token goes through stdin to curl: it never appears in the process arguments
   local text="$1" resp
-  # Solo per i test: GREGARIO_SEND_STDOUT=1 stampa il messaggio invece di inviarlo
+  # For tests only: GREGARIO_SEND_STDOUT=1 prints the message instead of sending it
   if [ -n "${GREGARIO_SEND_STDOUT:-}" ]; then printf '[TELEGRAM] %s\n' "$text"; return 0; fi
   resp="$(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" \
     | curl -s --max-time 20 --config - --form-string "chat_id=$chat" --form-string "text=$text" || true)"
@@ -74,105 +74,108 @@ import sys, json
 try: d = json.loads(sys.stdin.read() or "{}")
 except Exception: d = {}
 if d.get("ok"): sys.exit(0)
-print("Telegram ha risposto con un errore: " + str(d.get("description", "nessuna risposta")), file=sys.stderr)
+print("Telegram answered with an error: " + str(d.get("description", "no response")), file=sys.stderr)
 sys.exit(1)' <<<"$resp" 2>>"$LOG"
 }
 
-# --- avvisi di errore: al proprietario arriva il MOTIVO, al massimo una volta ogni 6 ore per routine ---
+# --- error alerts: the owner receives the REASON, at most once every 6 hours per routine ---
 ALERT_STAMP="$ROOT/.local/state/alert-$NAME"
 
-failure_reason() {  # uso: failure_reason <codice-di-uscita> <file-con-gli-errori-di-claude>
+failure_reason() {  # usage: failure_reason <exit-code> <file-with-claude-errors>
   local code="$1" errs
   errs="$(tr '[:upper:]' '[:lower:]' < "$2" 2>/dev/null | tail -n 30)"
   if [ "$code" -eq 142 ]; then
-    echo "tempo scaduto: claude non ha risposto entro 4 minuti"
+    echo "timed out: claude did not answer within 4 minutes"
   elif grep -qE 'not logged in|please run /login|invalid api key|unauthorized|authentication|oauth|login expired|401' <<<"$errs"; then
-    echo "il login di Claude è scaduto o manca: apri claude sul computer e fai /login"
+    echo "the Claude login has expired or is missing: open claude on the computer and run /login"
   elif grep -qE 'rate limit|usage limit|limit reached|too many requests|overloaded|quota|429|529' <<<"$errs"; then
-    echo "limite d'uso raggiunto o servizio sovraccarico: riprovo alla prossima esecuzione"
+    echo "usage limit reached or service overloaded: I will retry at the next run"
   elif grep -qE 'enotfound|econnrefused|econnreset|could not resolve|network|timed out|connection' <<<"$errs"; then
-    echo "problema di rete"
+    echo "network problem"
   elif [ "$code" -eq 0 ]; then
-    echo "claude ha risposto con un testo vuoto"
+    echo "claude answered with an empty text"
   else
-    echo "errore di claude (codice $code)"
+    echo "claude error (code $code)"
   fi
 }
 
-alert_failure() {  # uso: alert_failure "<motivo>"
+alert_failure() {  # usage: alert_failure "<reason>"
   local reason="$1"
   [ "$DRY" -eq 1 ] && return 0
   mkdir -p "$ROOT/.local/state"
   if [ -n "$(find "$ALERT_STAMP" -mmin -360 2>/dev/null)" ]; then
-    log "avviso già inviato di recente: non lo ripeto"; return 0
+    log "alert already sent recently: not repeating it"; return 0
   fi
-  if send_telegram "⚠️ Gregario: la routine '$NAME' non è riuscita.
-Motivo: $reason.
-Scrivimi /stato per i dettagli."; then
+  if send_telegram "⚠️ Gregario: the routine '$NAME' failed.
+Reason: $reason.
+Write /status to me for details."; then
     touch "$ALERT_STAMP"
   else
-    log "ERRORE: non riesco a inviare l'avviso su Telegram"
+    log "ERROR: cannot send the alert on Telegram"
   fi
 }
 
-# --- trovo claude (launchd non ha il PATH della shell) ---
+# --- find claude (launchd does not have the shell PATH) ---
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
 if [ -z "$CLAUDE_BIN" ] || [ ! -x "$CLAUDE_BIN" ]; then
-  log "ERRORE: programma claude non trovato"; record error "programma claude non trovato"
-  alert_failure "il programma claude non è installato o non è nel PATH"
-  echo "claude non trovato" >&2; exit 1
+  log "ERROR: claude program not found"; record error "claude program not found"
+  alert_failure "the claude program is not installed or is not in the PATH"
+  echo "claude not found" >&2; exit 1
 fi
 
-# Gli errori di claude vanno in un file temporaneo: l'analisi guarda solo questa esecuzione, non le vecchie.
-# Il segno "in esecuzione" (per /stato) e il file temporaneo vengono tolti alla fine, comunque vada.
+# claude's errors go to a temporary file: the analysis only looks at this run, not old ones.
+# The "running" marker (for /status) and the temporary file are removed at the end, whatever happens.
 errfile="$(mktemp "${TMPDIR:-/tmp}/gregario-err.XXXXXX")"
 cleanup() { rm -f "$errfile"; [ "$DRY" -eq 1 ] || "$GREG" running stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 [ "$DRY" -eq 1 ] || "$GREG" running start "$NAME" || true
 
-# Testo e strumenti: per le routine di Telegram vengono dal file della routine (con le regole di sicurezza davanti)
+# Text and tools: for Telegram routines they come from the routine file (with the safety rules in front)
 if [ "$DYNAMIC" -eq 1 ]; then
   base_prompt="$("$GREG" routine-meta "$NAME" prompt)"
   tools="$("$GREG" routine-meta "$NAME" tools)"
 else
   base_prompt="$(cat "$PROMPT_FILE")"; tools=""
 fi
-prompt="$base_prompt"$'\n\n'"Data e ora attuali: $(LC_ALL=it_IT.UTF-8 date '+%A %-d %B %Y, %H:%M')"
-# Senza strumenti scrive solo un testo. Con strumenti (solo WebSearch ammesso) sono pre-approvati e nient'altro
+prompt="$base_prompt"$'\n\n'"Current date and time: $(LC_ALL=C date '+%A %-d %B %Y, %H:%M')"
+# Optional language of the message (GREGARIO_LANGUAGE in .env, for example "Italian"): letters, spaces and hyphens only.
+language="$(read_env_var GREGARIO_LANGUAGE || true)"
+if [[ "$language" =~ ^[A-Za-z][A-Za-z\ -]{0,29}$ ]]; then prompt+=$'\n'"Write the message in: $language."; fi
+# Without tools it only writes a text. With tools (only WebSearch is allowed) they are pre-approved and nothing else
 tool_args=(--tools "")
 # shellcheck disable=SC2206
 if [ -n "$tools" ]; then tool_args=(--tools "${tools// /,}" --allowedTools $tools); fi
 
-log "avvio routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
+log "starting routine '$NAME'$([ "$DRY" -eq 1 ] && echo ' (dry-run)')"
 set +e
-# perl alarm = limite di 4 minuti (macOS non ha "timeout")
+# perl alarm = 4-minute limit (macOS has no "timeout")
 msg="$(perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$prompt" \
   --restricted "${tool_args[@]}" --strict-mcp-config --permission-prompts none \
   --no-session-persistence --disable-slash-commands --effort low --output-format text 2>"$errfile")"
 status=$?
 set -e
 cat "$errfile" >> "$LOG"
-# Toglie dal risultato le righe che citano siti non ammessi (config/blocked-domains.txt), poi limita la lunghezza
+# Removes from the result the lines that mention blocked sites (config/blocked-domains.txt), then limits the length
 if [ -n "${msg//[[:space:]]/}" ]; then msg="$(printf '%s' "$msg" | "$GREG" filter-output 2>>"$LOG")"; fi
-msg="${msg:0:3900}"   # Telegram accetta al massimo 4096 caratteri
+msg="${msg:0:3900}"   # Telegram accepts at most 4096 characters
 
 if [ "$status" -ne 0 ] || [ -z "${msg//[[:space:]]/}" ]; then
   reason="$(failure_reason "$status" "$errfile")"
-  log "ERRORE: $reason (codice $status)"
-  if [ "$DRY" -eq 1 ]; then echo "La routine non è riuscita: $reason. Vedi $LOG" >&2; exit 1; fi
+  log "ERROR: $reason (code $status)"
+  if [ "$DRY" -eq 1 ]; then echo "The routine failed: $reason. See $LOG" >&2; exit 1; fi
   record error "$reason"
   alert_failure "$reason"
   exit 1
 fi
 
 if [ "$DRY" -eq 1 ]; then
-  echo "--- messaggio (non inviato) ---"; echo "$msg"
+  echo "--- message (not sent) ---"; echo "$msg"
   log "dry-run ok"; exit 0
 fi
 
 if send_telegram "$msg"; then
-  log "messaggio inviato"; record ok
-  rm -f "$ALERT_STAMP"      # tutto a posto: il prossimo errore verrà segnalato subito
+  log "message sent"; record ok
+  rm -f "$ALERT_STAMP"      # all good: the next error will be reported right away
 else
-  log "ERRORE: invio Telegram fallito"; record error "invio su Telegram fallito"; exit 1
+  log "ERROR: Telegram send failed"; record error "sending on Telegram failed"; exit 1
 fi

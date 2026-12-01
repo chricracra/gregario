@@ -1,5 +1,5 @@
-# Siti che Gregario non usa e non cita nelle routine (termini d'uso restrittivi o accesso con login).
-# Un dominio per riga. Vale anche per i sottodomini (it.indeed.com ecc.). Le righe che iniziano con # sono commenti.
+# Sites that Gregario does not use and does not cite in routines (restrictive terms of use or login required).
+# One domain per line. It also applies to subdomains (it.indeed.com etc.). Lines starting with # are comments.
 linkedin.com
 indeed.com
 glassdoor.com

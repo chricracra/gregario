@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Fa ripartire Gregario da solo dopo un riavvio del server (servizio systemd dell'utente, senza sudo).
-#   deploy/install-systemd.sh            installa e avvia
-#   deploy/install-systemd.sh remove     disattiva e rimuove
-# Prima di usarlo: fai il primo avvio a mano con scripts/bot.sh, per approvare le finestre di fiducia
-# e di consenso MCP: NON vengono inoltrate su Telegram e il servizio resterebbe fermo lì.
-# Per far partire il servizio anche senza login SSH serve (una volta, con sudo, lo lanci tu):
+# Makes Gregario start by itself after a server reboot (user systemd service, no sudo).
+#   deploy/install-systemd.sh            installs and starts
+#   deploy/install-systemd.sh remove     deactivates and removes
+# Before using it: do the first start by hand with scripts/bot.sh, to approve the trust prompts
+# and the MCP consent: they are NOT forwarded to Telegram and the service would stay stuck there.
+# To start the service even without an SSH login you need (once, with sudo, you run it):
 #   sudo loginctl enable-linger "$USER"
 set -euo pipefail
 
@@ -12,12 +12,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT_DIR="$HOME/.config/systemd/user"
 UNIT="$UNIT_DIR/gregario.service"
 
-command -v systemctl >/dev/null || { echo "systemctl non trovato: serve Linux con systemd." >&2; exit 1; }
+command -v systemctl >/dev/null || { echo "systemctl not found: Linux with systemd is needed." >&2; exit 1; }
 
 if [ "${1:-}" = "remove" ]; then
   systemctl --user disable --now gregario.service 2>/dev/null || true
   rm -f "$UNIT"; systemctl --user daemon-reload
-  echo "Servizio rimosso."
+  echo "Service removed."
   exit 0
 fi
 
@@ -31,4 +31,4 @@ systemctl --user daemon-reload
 systemctl --user enable --now gregario.service
 systemctl --user --no-pager status gregario.service | head -6 || true
 echo
-echo "Controlla che l'avvio dopo il riavvio funzioni: loginctl show-user \"\$USER\" | grep Linger  (deve dire Linger=yes)"
+echo "Check that starting after a reboot works: loginctl show-user \"\$USER\" | grep Linger  (it must say Linger=yes)"

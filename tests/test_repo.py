@@ -1,5 +1,5 @@
-"""Controlli sul repository: file JSON validi, script eseguibili con sintassi corretta, niente dati personali.
-Si lanciano con:  python3 -m unittest discover -s tests -v
+"""Repository checks: valid JSON files, executable scripts with correct syntax, no personal data.
+Run them with:  python3 -m unittest discover -s tests -v
 """
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 JSON_FILES = [".claude/settings.json", ".claude/settings.fluid.example.json", ".mcp.json",
               "playwright-mcp.config.json", "package.json", "package-lock.json"]
-# Il file locale non sta nel repo: lo controlliamo solo se c'è, perché se è rotto Claude Code lo ignora in silenzio.
+# The local file is not in the repo: we check it only if it exists, because if it is broken Claude Code ignores it silently.
 LOCAL_JSON = ".claude/settings.local.json"
 
 
@@ -20,13 +20,13 @@ def shell_scripts():
 
 
 class TestRepo(unittest.TestCase):
-    def test_json_validi(self):
+    def test_valid_json(self):
         for name in JSON_FILES + ([LOCAL_JSON] if (ROOT / LOCAL_JSON).exists() else []):
             with self.subTest(file=name):
                 json.loads((ROOT / name).read_text(encoding="utf-8"))
 
-    def test_regole_dei_permessi_senza_conflitti(self):
-        """Il blocco (deny) vince sempre: una regola permessa in un file e negata in un altro non funzionerebbe."""
+    def test_permission_rules_without_conflicts(self):
+        """Deny always wins: a rule allowed in one file and denied in another would not work."""
         committed = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
         for name in (".claude/settings.fluid.example.json", LOCAL_JSON):
             path = ROOT / name
@@ -36,23 +36,23 @@ class TestRepo(unittest.TestCase):
                 perms = json.loads(path.read_text(encoding="utf-8")).get("permissions", {})
                 deny = set(perms.get("deny", [])) | set(committed["deny"])
                 conflicts = [rule for rule in perms.get("allow", []) if rule in deny]
-                self.assertEqual(conflicts, [], "regole permesse e negate insieme")
+                self.assertEqual(conflicts, [], "rules allowed and denied at the same time")
 
-    def test_script_eseguibili(self):
+    def test_executable_scripts(self):
         for path in shell_scripts() + [ROOT / "scripts" / "gregario.py"]:
             with self.subTest(file=str(path.relative_to(ROOT))):
-                self.assertTrue(os.access(path, os.X_OK), "manca il permesso di esecuzione")
+                self.assertTrue(os.access(path, os.X_OK), "the execute permission is missing")
 
-    def test_sintassi_degli_script(self):
+    def test_script_syntax(self):
         for path in shell_scripts():
             with self.subTest(file=str(path.relative_to(ROOT))):
                 result = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_nessun_dato_personale_nei_file_del_repo(self):
+    def test_no_personal_data_in_repo_files(self):
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
         if not tracked:
-            self.skipTest("non è un repository git")
+            self.skipTest("not a git repository")
         pattern = re.compile(r"/Users/[a-z0-9_.-]+/|@gmail\.com|@hotmail\.|@outlook\.|\b\d{7,}:[A-Za-z0-9_-]{30,}")
         for name in tracked:
             path = ROOT / name
@@ -63,56 +63,56 @@ class TestRepo(unittest.TestCase):
                     text = path.read_text(encoding="utf-8")
                 except (UnicodeDecodeError, FileNotFoundError):
                     continue
-                self.assertIsNone(pattern.search(text), "possibile dato personale o segreto")
+                self.assertIsNone(pattern.search(text), "possible personal data or secret")
 
-    def test_subagenti_solo_strumenti_di_lettura(self):
-        """I subagenti possono solo cercare sul web e leggere: niente Bash, Write, Edit né altri strumenti."""
-        consentiti = {"WebSearch", "Read", "Grep", "Glob"}
-        agenti = sorted((ROOT / ".claude" / "agents").glob("*.md"))
-        self.assertGreaterEqual(len(agenti), 3)
-        for path in agenti:
-            with self.subTest(agente=path.name):
-                testo = path.read_text(encoding="utf-8")
-                self.assertTrue(testo.startswith("---\n"), "manca il frontmatter")
-                intestazione = testo.split("---\n")[1]
-                campi = dict(line.split(":", 1) for line in intestazione.strip().splitlines() if ":" in line)
-                campi = {k.strip(): v.strip() for k, v in campi.items()}
-                self.assertEqual(campi.get("name"), path.stem)
-                self.assertGreater(len(campi.get("description", "")), 20)
-                self.assertIn("tools", campi, "senza 'tools' erediterebbe tutti gli strumenti")
-                strumenti = {x.strip() for x in campi["tools"].split(",")}
-                self.assertTrue(strumenti <= consentiti, "strumenti non ammessi: %s" % (strumenti - consentiti))
+    def test_subagents_only_read_tools(self):
+        """Subagents can only search the web and read: no Bash, Write, Edit or other tools."""
+        allowed = {"WebSearch", "Read", "Grep", "Glob"}
+        agents = sorted((ROOT / ".claude" / "agents").glob("*.md"))
+        self.assertEqual([a.stem for a in agents], ["jobs", "research", "university"])
+        for path in agents:
+            with self.subTest(agent=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith("---\n"), "the frontmatter is missing")
+                header = text.split("---\n")[1]
+                fields = dict(line.split(":", 1) for line in header.strip().splitlines() if ":" in line)
+                fields = {k.strip(): v.strip() for k, v in fields.items()}
+                self.assertEqual(fields.get("name"), path.stem)
+                self.assertGreater(len(fields.get("description", "")), 20)
+                self.assertIn("tools", fields, "without 'tools' it would inherit all the tools")
+                tools = {x.strip() for x in fields["tools"].split(",")}
+                self.assertTrue(tools <= allowed, "tools not allowed: %s" % (tools - allowed))
 
-    def test_elenco_siti_non_ammessi(self):
-        domini = [r.strip() for r in (ROOT / "config" / "blocked-domains.txt").read_text(encoding="utf-8").splitlines()
-                  if r.strip() and not r.startswith("#")]
-        for obbligatorio in ("linkedin.com", "indeed.com", "tiktok.com", "fiverr.com"):
-            self.assertIn(obbligatorio, domini)
+    def test_blocked_sites_list(self):
+        domains = [r.strip() for r in (ROOT / "config" / "blocked-domains.txt").read_text(encoding="utf-8").splitlines()
+                   if r.strip() and not r.startswith("#")]
+        for required in ("linkedin.com", "indeed.com", "tiktok.com", "fiverr.com"):
+            self.assertIn(required, domains)
 
-    def test_modello_annunci_di_lavoro(self):
-        """Il modello di routine deve vietare i siti non ammessi, la candidatura e non contenere dati personali."""
-        testo = (ROOT / "routines" / "examples" / "annunci-lavoro.prompt.md").read_text(encoding="utf-8")
-        self.assertIn("<PROVINCIA>", testo)                      # segnaposto: la provincia vera sta solo nei dati locali
-        for sito in ("linkedin.com", "indeed.com", "glassdoor.com"):
-            self.assertIn(sito, testo)
-        self.assertIn("non ti candidi", testo)
-        self.assertIn("blocked_domains", testo)
+    def test_part_time_jobs_template(self):
+        """The routine template must forbid the blocked sites and applying, and contain no personal data."""
+        text = (ROOT / "routines" / "examples" / "part-time-jobs.prompt.md").read_text(encoding="utf-8")
+        self.assertIn("<AREA>", text)                            # placeholder: the real area lives only in the local data
+        for site in ("linkedin.com", "indeed.com", "glassdoor.com"):
+            self.assertIn(site, text)
+        self.assertIn("you do not apply", text)
+        self.assertIn("blocked_domains", text)
 
-    def test_protezioni_principali_stanno_nel_repo(self):
-        """Su una macchina appena clonata (il server) il file locale non esiste: le protezioni devono essere già nel repo."""
+    def test_main_protections_are_in_the_repo(self):
+        """On a freshly cloned machine (the server) the local file does not exist: the protections must already be in the repo."""
         perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
         deny, allow = perms["deny"], perms["allow"]
-        for regola in ("Read(./.env)", "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_evaluate",
+        for rule in ("Read(./.env)", "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_evaluate",
                        "mcp__playwright__browser_file_upload", "mcp__playwright__browser_cookie_get",
                        "mcp__claude_ai_Gmail__*", "mcp__claude_ai_Google_Drive__*"):
-            with self.subTest(regola=regola):
-                self.assertIn(regola, deny)
-        # nel repo si pre-approva soltanto la risposta su Telegram
+            with self.subTest(rule=rule):
+                self.assertIn(rule, deny)
+        # in the repo only the reply on Telegram is pre-approved
         self.assertEqual(allow, ["mcp__plugin_telegram_telegram__reply"])
         self.assertEqual([r for r in allow if r in deny], [])
 
-    def test_readme_uso_responsabile_e_termini(self):
-        """Il README deve rimandare ai termini ufficiali e non invitare a tenere il bot acceso 24 ore su 24 con l'abbonamento."""
+    def test_readme_responsible_use_and_terms(self):
+        """The README must point to the official terms and not invite people to keep the bot on 24 hours a day with the subscription."""
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertRegex(readme, r"(?im)^## .*(uso responsabile|responsible use)")
         for link in ("https://www.anthropic.com/legal/consumer-terms", "https://www.anthropic.com/legal/aup",
@@ -122,19 +122,19 @@ class TestRepo(unittest.TestCase):
         promo = re.compile(r"sempre acces|sempre attiv|always[- ]on|24/7|24 ore su 24|24 hours a day|round[- ]the[- ]clock", re.IGNORECASE)
         for name in ("README.md", "package.json"):
             with self.subTest(file=name):
-                self.assertIsNone(promo.search((ROOT / name).read_text(encoding="utf-8")), "frase promozionale sul bot sempre acceso")
+                self.assertIsNone(promo.search((ROOT / name).read_text(encoding="utf-8")), "promotional phrase about an always-on bot")
 
-    def test_nome_del_progetto_senza_marchi_di_terzi(self):
-        """Nel nome del progetto e nel titolo del README non compaiono nomi o loghi di Claude, Anthropic o Telegram."""
+    def test_project_name_without_third_party_trademarks(self):
+        """The project name and the README title contain no names or logos of Claude, Anthropic or Telegram."""
         title = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
         name = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["name"]
         for text in (title, name):
             self.assertIsNone(re.search(r"claude|anthropic|telegram", text, re.IGNORECASE), text)
         images = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
         self.assertEqual([f for f in images if f.lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".gif", ".ico"))], [],
-                         "il progetto non ha loghi: se ne aggiungi uno, non usare marchi di terzi")
+                         "the project has no logos: if you add one, do not use third-party trademarks")
 
-    def test_gitignore_protegge_i_dati_locali(self):
+    def test_gitignore_protects_local_data(self):
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         for entry in (".env", ".local/", ".claude/settings.local.json", ".claude/skills/u-*/", "node_modules/"):
             with self.subTest(entry=entry):
