@@ -235,7 +235,9 @@ tests/run.sh      # syntax, shellcheck and 140+ tests (Python, standard library 
 ```
 - The tests use a temporary folder and a fake `claude`: no network, no messages on Telegram. They cover schedules, limits,
   pause, tolerance to delays, error alerts, the site filter, memory, skills and repository checks (valid JSON, executable scripts, no personal data).
-- The **CI** (`.github/workflows/ci.yml`) runs shellcheck, the tests and gitleaks on history and files on every push.
+- The **CI** (`.github/workflows/ci.yml`) runs on every push: the tests on Linux x86_64, Linux ARM64 (Ubuntu 22.04 and 24.04) and macOS (Intel),
+  shellcheck on Linux x86_64, and gitleaks on history and files. Apple Silicon is tested by hand on the author's Mac only,
+  because GitHub's free Apple Silicon runners are often unavailable.
   Actions are pinned by commit hash and gitleaks is downloaded in a pinned version with a SHA256 check.
 - There are no automatic tests for the real Telegram connection, for subagents in `--channels` sessions and for the server script:
   they have to be tried by hand (see `deploy/oracle-guide.md`).
