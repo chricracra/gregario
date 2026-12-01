@@ -138,7 +138,7 @@ class TestRepo(unittest.TestCase):
     def test_ci_runs_on_the_supported_platforms(self):
         """The CI must run the tests on Linux x86_64, Linux ARM64 and macOS, and its actions must stay pinned by commit hash."""
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        for runner in ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"):
+        for runner in ("ubuntu-latest", "ubuntu-24.04-arm", "macos-"):
             with self.subTest(runner=runner):
                 self.assertIn(runner, ci)
         for line in ci.splitlines():

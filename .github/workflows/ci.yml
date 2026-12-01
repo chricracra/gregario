@@ -22,7 +22,7 @@ jobs:
           - { name: "Linux x86_64",        os: ubuntu-latest,    shellcheck: true }
           - { name: "Linux ARM64 (24.04)", os: ubuntu-24.04-arm, shellcheck: false }
           - { name: "Linux ARM64 (22.04)", os: ubuntu-22.04-arm, shellcheck: false }   # same Ubuntu and Python as Oracle's usual images
-          - { name: "macOS (Apple Silicon)", os: macos-latest,   shellcheck: false }
+          - { name: "macOS (Intel)",       os: macos-15-intel, shellcheck: false }   # Apple Silicon runners (macos-latest) often have no free capacity
     steps:
       # Action pinned by commit hash (v7.0.1), not by tag
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
