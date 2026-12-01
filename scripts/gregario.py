@@ -266,7 +266,8 @@ def extra_routine_lines() -> list:
         flags = "" if r.get("enabled", True) else " - DISABLED"
         nxt = ""
         if r.get("enabled", True) and not is_paused():
-            nxt = ", next %s" % fmt(next_occurrence(parsed, now()))
+            upcoming = next_occurrence(parsed, now())
+            nxt = ", next %s" % fmt(upcoming) if upcoming else ", due now"
         lines.append("• %s - %s%s%s%s" % (r["id"], describe_schedule(parsed), flags, last_run_text(r["id"]), nxt))
     if lines:
         active = sum(1 for r in load_routines() if r.get("enabled", True))
@@ -550,8 +551,10 @@ DAY_ALIASES = {"mon": "mon", "tue": "tue", "wed": "wed", "thu": "thu", "fri": "f
 DAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
              "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
 SCHEDULE_HELP = ("Allowed formats: 'daily 08:30', 'weekly mon 09:00' (several days: 'weekly mon,thu 09:00'), "
-                 "'monthly 1 09:00' (day from 1 to 28), 'hourly 15' (every hour at minute 15). "
-                 "Never more than once an hour.")
+                 "'monthly 1 09:00' (day from 1 to 28), 'hourly 15' (every hour at minute 15), "
+                 "'once 2026-12-24 09:00' (one time only, within about a year). Never more than once an hour.")
+ONCE_MAX_DAYS = 400                                  # a one-time routine must be within about a year
+ONCE_GRACE = dt.timedelta(hours=6)                   # a one-time reminder missed by less than this is still sent late
 ROUTINE_PREAMBLE = (
     "You are Gregario, the owner's personal assistant. You are running an automatic routine: nobody is there to answer you.\n"
     "Rules: write in the language of the routine task below (unless a language is requested at the end), as plain text suitable "
@@ -587,6 +590,13 @@ def parse_schedule(text: str) -> dict:
             raise ValueError("Invalid day of the month: '%s' (from 1 to 28). %s" % (parts[1], SCHEDULE_HELP))
         hour, minute = parse_time(parts[2])
         return {"type": "monthly", "day": int(parts[1]), "hour": hour, "minute": minute}
+    if kind == "once" and len(parts) == 3:
+        try:
+            day = dt.date.fromisoformat(parts[1])
+        except ValueError:
+            raise ValueError("Invalid date: '%s' (use YYYY-MM-DD, for example 2026-12-24). %s" % (parts[1], SCHEDULE_HELP))
+        hour, minute = parse_time(parts[2])
+        return {"type": "once", "date": day.isoformat(), "hour": hour, "minute": minute}
     if kind == "hourly" and len(parts) == 2:
         value = parts[1].lstrip(":")
         if not value.isdigit() or not 0 <= int(value) <= 59:
@@ -602,6 +612,8 @@ def schedule_text(p: dict) -> str:
         return "weekly %s %02d:%02d" % (",".join(p["days"]), p["hour"], p["minute"])
     if p["type"] == "monthly":
         return "monthly %d %02d:%02d" % (p["day"], p["hour"], p["minute"])
+    if p["type"] == "once":
+        return "once %s %02d:%02d" % (p["date"], p["hour"], p["minute"])
     return "hourly %02d" % p["minute"]
 
 
@@ -614,11 +626,19 @@ def describe_schedule(p: dict) -> str:
         return "every %s at %02d:%02d" % (joined, p["hour"], p["minute"])
     if p["type"] == "monthly":
         return "on day %d of every month at %02d:%02d" % (p["day"], p["hour"], p["minute"])
+    if p["type"] == "once":
+        return "one time only, on %s at %02d:%02d" % (p["date"], p["hour"], p["minute"])
     return "every hour at minute %02d" % p["minute"]
+
+
+def once_moment(p: dict) -> dt.datetime:
+    return dt.datetime.fromisoformat("%sT%02d:%02d:00" % (p["date"], p["hour"], p["minute"]))
 
 
 def day_candidates(p: dict, day: dt.date) -> list:
     at = lambda h, m: dt.datetime(day.year, day.month, day.day, h, m)
+    if p["type"] == "once":
+        return [once_moment(p)] if day.isoformat() == p["date"] else []
     if p["type"] == "daily":
         return [at(p["hour"], p["minute"])]
     if p["type"] == "weekly":
@@ -629,6 +649,8 @@ def day_candidates(p: dict, day: dt.date) -> list:
 
 
 def last_occurrence(p: dict, moment: dt.datetime):
+    if p["type"] == "once":                          # computed directly: the 40-day search would never reach a date months away
+        return once_moment(p) if once_moment(p) <= moment else None
     for back in range(0, 40):
         day = moment.date() - dt.timedelta(days=back)
         found = [c for c in day_candidates(p, day) if c <= moment]
@@ -638,6 +660,8 @@ def last_occurrence(p: dict, moment: dt.datetime):
 
 
 def next_occurrence(p: dict, moment: dt.datetime):
+    if p["type"] == "once":
+        return once_moment(p) if once_moment(p) > moment else None
     for ahead in range(0, 40):
         day = moment.date() + dt.timedelta(days=ahead)
         found = [c for c in day_candidates(p, day) if c > moment]
@@ -648,6 +672,8 @@ def next_occurrence(p: dict, moment: dt.datetime):
 
 def grace_for(p: dict) -> dt.timedelta:
     """How long after the scheduled time a routine may still start (Mac asleep, waking up, etc.)."""
+    if p["type"] == "once":
+        return ONCE_GRACE
     return dt.timedelta(minutes=50) if p["type"] == "hourly" else dt.timedelta(hours=3)
 
 
@@ -922,7 +948,8 @@ def routine_summary(r: dict, title: str) -> str:
     if r.get("kind") == "fixed":
         lines[3:5] = ["Type: fixed message (the script sends it, Claude is not used)"]
     if r.get("enabled", True):
-        lines.append("Next run: " + fmt(next_occurrence(parsed, now())))
+        upcoming = next_occurrence(parsed, now())
+        lines.append("Next run: " + (fmt(upcoming) if upcoming else "due now"))
     else:
         lines.append("Status: disabled")
     lines.append("Active routines: %d of %d." % (active, ROUTINES_MAX_ACTIVE))
@@ -946,6 +973,12 @@ def validate_routine_fields(ident, schedule, description, tools, prompt, model=N
         parsed = parse_schedule(schedule)
     except ValueError as exc:
         return None, str(exc)
+    if parsed["type"] == "once":
+        when = once_moment(parsed)
+        if when <= now() + dt.timedelta(minutes=1):
+            return None, "The time %s has already passed (or is too close): give a time in the future." % fmt(when)
+        if when > now() + dt.timedelta(days=ONCE_MAX_DAYS):
+            return None, "A one-time routine must be within about a year (%d days)." % ONCE_MAX_DAYS
     description = " ".join((description or "").split())
     if not 5 <= len(description) <= 100:
         return None, "A one-line description (5-100 characters) is needed with --description."
@@ -1177,6 +1210,11 @@ def cmd_routine_meta(args) -> int:
     r = get_routine(args.id)
     if not r:
         return 1
+    if args.field == "missed-text":
+        when = once_moment(parse_schedule(r["schedule"])) if r["schedule"].startswith("once") else None
+        what = r.get("message") or r["description"]
+        print("⏰ Reminder you missed%s: %s" % (" (it was due %s and the computer was off or asleep)" % fmt(when) if when else "", what))
+        return 0
     if args.field == "browser":
         print("yes" if r.get("browser") else "no")
         return 0
@@ -1692,9 +1730,11 @@ def is_due(routine: dict, moment: dt.datetime):
     return prev
 
 
-def run_routine_process(ident: str):
+def run_routine_process(ident: str, missed: bool = False):
     custom = os.environ.get("GREGARIO_RUN_CMD")          # for tests only
     argv = [custom, ident] if custom else [str(root() / "scripts" / "run-routine.sh"), ident]
+    if missed:
+        argv.append("--missed")                          # only tells the owner that a one-time reminder was missed
     import subprocess
     before = len(read_runs())
     try:
@@ -1710,6 +1750,43 @@ def run_routine_process(ident: str):
     return "ok" if proc.returncode == 0 else "error"
 
 
+def delete_routine_files(ident: str) -> None:
+    for path in (routines_dir() / (ident + ".json"), marker_path(ident)):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def handle_once(routine: dict, parsed: dict, moment: dt.datetime, paused: bool) -> None:
+    """A one-time routine (a reminder): sent once and then deleted; missed by a lot, the owner is told once and it is deleted too."""
+    ident, when = routine["id"], once_moment(parsed)
+    expired = moment - when > ONCE_GRACE
+    if not routine.get("enabled", True):
+        if expired:
+            delete_routine_files(ident)                  # disabled and past: nothing to wait for
+        return
+    if moment < when:
+        return
+    if paused:
+        log_run(ident, "skipped", "paused")
+        print("%s: skipped (paused), deleted" % ident)
+        delete_routine_files(ident)
+        return
+    if expired:
+        print("%s: missed (due %s), telling the owner" % (ident, fmt(when)))
+        run_routine_process(ident, missed=True)
+        log_run(ident, "skipped", "missed: the computer was off")
+        delete_routine_files(ident)
+        return
+    print("%s: starting (scheduled for %s)" % (ident, fmt(when)))
+    result = run_routine_process(ident)
+    print("%s: %s" % (ident, result))
+    if result == "ok":
+        delete_routine_files(ident)                      # sent: it is done and its place is free
+    # on an error it stays, so the next check tries again until the grace period ends (the alert is limited to one every 6 hours)
+
+
 def cmd_tick(_args) -> int:
     import fcntl
     handle = (state_dir() / "tick.lock").open("w")
@@ -1722,6 +1799,10 @@ def cmd_tick(_args) -> int:
     atomic_write(state_dir() / "tick.json", json.dumps({"last_tick": moment.isoformat(timespec="seconds")}))
     paused = is_paused()
     for routine in load_routines():
+        parsed = parse_schedule(routine["schedule"])
+        if parsed["type"] == "once":
+            handle_once(routine, parsed, moment, paused)
+            continue
         if not routine.get("enabled", True):
             continue
         due = is_due(routine, moment)
@@ -1783,7 +1864,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_routines)
     p = sub.add_parser("routine-meta", help="(internal) text or tools of a routine")
     p.add_argument("id")
-    p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message", "browser", "browser-agent"])
+    p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message", "browser", "browser-agent", "missed-text"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
     sub.add_parser("new", help="starts a new conversation of the bot (forgets the chat history, keeps memory)").set_defaults(func=cmd_new)

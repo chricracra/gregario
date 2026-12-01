@@ -676,6 +676,123 @@ class TestLinkCheck(Base):
         self.assertEqual(QuietHandler.seen, [])
 
 
+class TestOnceReminder(Base):
+    """One-time reminders ("once YYYY-MM-DD HH:MM"): sent once, deleted afterwards, a missed one is announced and deleted too."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = self.root / "calls.txt"
+        stub = self.root / "stub.sh"
+        stub.write_text('#!/bin/sh\necho "$*" >> "%s"\nexit ${STUB_EXIT:-0}\n' % self.calls, encoding="utf-8")
+        stub.chmod(0o755)
+        os.environ["GREGARIO_RUN_CMD"] = str(stub)
+
+    def made_calls(self):
+        return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
+
+    def at(self, iso, *argv):
+        os.environ["GREGARIO_NOW"] = iso
+        return self.run_cmd(*(argv or ("tick",)))
+
+    def add(self, ident="dentist", when="once 2026-12-03 15:00", *extra):
+        return self.run_cmd("routines", "add", ident, "--schedule", when, "--description", "Dentist reminder",
+                            "--message", "Call the dentist", *extra)
+
+    def test_format(self):
+        p = self.g.parse_schedule("once 2026-12-03 9:05")
+        self.assertEqual(self.g.schedule_text(p), "once 2026-12-03 09:05")
+        self.assertEqual(self.g.describe_schedule(p), "one time only, on 2026-12-03 at 09:05")
+        for bad in ("once 2026-13-40 10:00", "once tomorrow 10:00", "once 2026-12-03", "once 2026-12-03 25:00", "once 2026-12-03 10:00 extra"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    self.g.parse_schedule(bad)
+
+    def test_past_and_far_future_dates_are_refused(self):
+        for when, expected in (("once 2026-12-01 09:00", "already passed"), ("once 2026-12-01 10:00", "already passed"), ("once 2026-12-01 10:01", "already passed"),
+                               ("once 2028-06-01 09:00", "within about a year")):
+            with self.subTest(when=when):
+                rc, _, err = self.add("late", when)
+                self.assertEqual(rc, 2)
+                self.assertIn(expected, err)
+        self.assertEqual(self.add("ok-soon", "once 2026-12-01 10:30")[0], 0)
+        self.assertEqual(self.add("ok-far", "once 2027-12-01 10:00")[0], 0)            # 365 days ahead is fine
+
+    def test_next_and_last_occurrence_are_computed_directly(self):
+        p = self.g.parse_schedule("once 2027-09-15 08:00")                                # months away: the 40-day search would miss it
+        self.assertEqual(self.g.next_occurrence(p, self.g.now()).isoformat(), "2027-09-15T08:00:00")
+        self.assertIsNone(self.g.last_occurrence(p, self.g.now()))
+        later = self.g.dt.datetime(2027, 9, 16, 12, 0)
+        self.assertEqual(self.g.last_occurrence(p, later).isoformat(), "2027-09-15T08:00:00")
+        self.assertIsNone(self.g.next_occurrence(p, later))
+
+    def test_summary_status_and_listing(self):
+        rc, out, _ = self.add()
+        self.assertEqual(rc, 0)
+        self.assertIn("one time only, on 2026-12-03 at 15:00", out)
+        self.assertIn("Next run: 2026-12-03 15:00", out)
+        self.assertIn("one time only, on 2026-12-03 at 15:00 [fixed message]", self.run_cmd("routines", "list")[1])
+        self.assertIn("next 2026-12-03 15:00", self.run_cmd("status")[1])
+
+    def test_it_counts_in_the_five_active_routines(self):
+        for i in range(5):
+            self.assertEqual(self.add("r%d" % i, "once 2026-12-0%d 15:00" % (i + 2))[0], 0)
+        rc, _, err = self.add("sixth", "once 2026-12-09 15:00")
+        self.assertEqual(rc, 2)
+        self.assertIn("maximum 5", err)
+
+    def test_not_before_the_time_then_sent_once_and_deleted(self):
+        self.add()
+        self.at("2026-12-03T14:55:00")
+        self.assertEqual(self.made_calls(), [])
+        out = self.at("2026-12-03T15:05:00")[1]
+        self.assertIn("dentist: ok", out)
+        self.assertEqual(self.made_calls(), ["dentist"])
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])                 # deleted: its place is free again
+        self.at("2026-12-03T15:10:00")
+        self.assertEqual(self.made_calls(), ["dentist"])                                  # never twice
+
+    def test_a_failed_send_stays_and_is_tried_again_until_the_grace_period_ends(self):
+        self.add()
+        os.environ["STUB_EXIT"] = "1"
+        try:
+            self.at("2026-12-03T15:05:00")
+            self.at("2026-12-03T15:10:00")
+        finally:
+            os.environ.pop("STUB_EXIT")
+        self.assertEqual(self.made_calls(), ["dentist", "dentist"])
+        self.assertIn("dentist", self.run_cmd("routines", "list")[1])
+        self.at("2026-12-03T15:15:00")                                                    # now the stub works
+        self.assertEqual(self.made_calls(), ["dentist", "dentist", "dentist"])
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_a_missed_reminder_is_announced_once_and_deleted(self):
+        self.add()
+        out = self.at("2026-12-03T22:30:00")[1]                                           # the computer was off for more than 6 hours
+        self.assertIn("missed", out)
+        self.assertEqual(self.made_calls(), ["dentist --missed"])
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+        self.at("2026-12-03T22:35:00")
+        self.assertEqual(self.made_calls(), ["dentist --missed"])
+
+    def test_paused_reminders_are_skipped_and_deleted(self):
+        self.add()
+        self.run_cmd("pause")
+        self.at("2026-12-03T15:05:00")
+        self.assertEqual(self.made_calls(), [])
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+        self.assertEqual(self.g.last_run("dentist")["status"], "skipped")                 # the run log keeps the trace
+
+    def test_a_disabled_one_waits_until_it_is_past_and_then_goes(self):
+        self.add()
+        self.run_cmd("routines", "disable", "dentist")
+        self.at("2026-12-03T15:05:00")
+        self.assertEqual(self.made_calls(), [])
+        self.assertIn("dentist", self.run_cmd("routines", "list")[1])
+        self.at("2026-12-03T22:30:00")
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+        self.assertEqual(self.made_calls(), [])
+
+
 class TestBrowserSites(Base):
     """The owner's robots.txt exception: empty by default, exact host, added only from a terminal, never for blocked sites."""
 

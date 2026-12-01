@@ -22,6 +22,7 @@ ensure_local_dirs
 
 NAME="${1:-}"
 DRY=0; [ "${2:-}" = "--dry-run" ] && DRY=1
+MISSED=0; [ "${2:-}" = "--missed" ] && MISSED=1           # a one-time reminder that could not be sent in time: tell the owner, nothing else
 if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
   echo "Usage: scripts/run-routine.sh <name> [--dry-run]   (name: lowercase letters, numbers, - and _)" >&2
   exit 2
@@ -114,6 +115,11 @@ Write /status to me for details."; then
     log "ERROR: cannot send the alert on Telegram"
   fi
 }
+
+if [ "$MISSED" -eq 1 ]; then
+  if send_telegram "$("$GREG" routine-meta "$NAME" missed-text)"; then log "missed reminder sent"; record skipped "missed reminder sent"; exit 0; fi
+  log "ERROR: cannot send the missed-reminder message"; exit 1
+fi
 
 # What kind of routine: "fixed" sends the text written in the routine file and never calls claude
 KIND=ai

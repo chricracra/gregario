@@ -233,6 +233,17 @@ class TestRoutineFromTelegram(RunRoutineBase):
         self.assertIsNone(self.claude_args())
         self.assertEqual([r["status"] for r in self.runs()], ["ok"])
 
+    def test_missed_reminder_message(self):
+        import datetime
+        day = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+        created = self.gregario("routines", "add", "dentist", "--schedule", "once %s 15:00" % day, "--description", "Dentist reminder", "--message", "Call the dentist")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        result = self.run_routine("dentist", "--missed", CLAUDE_BIN="/nonexistent/path/claude")      # no Claude call at all
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[TELEGRAM] ⏰ Reminder you missed (it was due %s 15:00 and the computer was off or asleep): Call the dentist" % day, result.stdout)
+        self.assertIsNone(self.claude_args())
+        self.assertEqual(self.runs()[-1]["status"], "skipped")
+
     def test_fixed_message_dry_run_and_pause(self):
         self.add_fixed()
         dry = self.run_routine("reminder", "--dry-run")
