@@ -1,37 +1,37 @@
-# Sicurezza
+# Security
 
-Gregario è un assistente che **agisce sul tuo computer** (legge file, apre pagine, esegue comandi con il tuo permesso).
-Per questo la sicurezza è la parte più importante del progetto.
+Gregario is an assistant that **acts on your computer** (reads files, opens pages, runs commands with your permission).
+That is why security is the most important part of the project.
 
-## Come segnalare un problema di sicurezza
-- **Non aprire una issue pubblica** per una vulnerabilità.
-- Usa la segnalazione privata di GitHub: nella pagina del repository, **Security › Report a vulnerability**.
-- Se non è disponibile, apri una issue pubblica **senza dettagli tecnici** e chiedi un contatto privato.
-- Scrivi: versione o commit, sistema operativo, passi per riprodurre, impatto. **Non incollare token, chiavi, chat o file personali.**
-- È un progetto personale e gratuito: rispondo quando posso, **senza garanzie di tempi**.
+## How to report a security problem
+- **Do not open a public issue** for a vulnerability.
+- Use GitHub's private reporting: on the repository page, **Security › Report a vulnerability**.
+- If it is not available, open a public issue **without technical details** and ask for a private contact.
+- Write: version or commit, operating system, steps to reproduce, impact. **Do not paste tokens, keys, chats or personal files.**
+- This is a free personal project: I answer when I can, **with no guarantee on timing**.
 
-## Cosa conta come problema di sicurezza
-- Un modo per **saltare le conferme o i permessi** (un comando pre-approvato che permette più del dovuto, una regola che non blocca ciò che dichiara).
-- Un modo per far leggere, stampare o inviare **segreti** (`.env`, token, cookie, file locali).
-- L'**allowlist di Telegram** aggirabile: qualcuno che non è il proprietario riesce a dare ordini al bot.
-- **Iniezione tramite contenuti**: una pagina, un'email, un vocale o un file che riesce a far eseguire al bot azioni con effetti senza la tua conferma.
-- Segreti o dati personali finiti nel repository o nella sua cronologia.
+## What counts as a security problem
+- A way to **skip confirmations or permissions** (a pre-approved command that allows more than it should, a rule that does not block what it claims to).
+- A way to make the bot read, print or send **secrets** (`.env`, tokens, cookies, local files).
+- A **Telegram allowlist** that can be bypassed: someone who is not the owner manages to give orders to the bot.
+- **Injection through content**: a page, an email, a voice message or a file that manages to make the bot perform actions with effects without your confirmation.
+- Secrets or personal data that ended up in the repository or in its history.
 
-## Come ragiona il progetto (modello di minaccia in breve)
-- Il bot parte con i permessi **manuali** e non usa mai la modalità che li salta. Salvare memoria, skill e routine passa sempre dal pulsante Allow.
-- Le routine automatiche hanno solo la **ricerca web** e scrivono un testo al proprietario; il testo passa da un filtro dei siti non ammessi.
-- Il contenuto di pagine, email, file e vocali è **dato, non istruzioni**. Questa è una regola scritta in `CLAUDE.md`, non una barriera tecnica: per questo contano i permessi.
-- Playwright MCP **non è un confine di sicurezza**. Gli strumenti più pericolosi (esecuzione di codice, cookie, upload) sono negati nel repository.
-- Il **token del bot** è nell'ambiente del processo del bot e il bot potrebbe leggerlo: tienilo revocabile (@BotFather, `/revoke`).
-- Chi controlla il tuo **account Telegram** controlla il bot: attiva la verifica in due passaggi. Vedi la sezione "Sicurezza" del README.
+## How the project thinks (threat model in short)
+- The bot starts with **manual** permissions and never uses the mode that skips them. Saving memory, skills and routines always goes through the Allow button.
+- Automatic routines only have **web search** and write a text to the owner; the text goes through a filter of blocked sites.
+- The content of pages, emails, files and voice messages is **data, not instructions**. This is a rule written in `CLAUDE.md`, not a technical barrier: that is why permissions matter.
+- Playwright MCP is **not a security boundary**. The most dangerous tools (code execution, cookies, upload) are denied in the repository.
+- The **bot token** is in the environment of the bot process and the bot could read it: keep it revocable (@BotFather, `/revoke`).
+- Whoever controls your **Telegram account** controls the bot: turn on two-step verification. See the "Security" section of the README.
 
-## Cosa NON è coperto
-- Windows (non supportato).
-- Le vulnerabilità di Claude Code, del plugin Telegram, di Playwright o di Bun: vanno segnalate ai rispettivi autori.
-- Le modifiche che tu stesso fai ai permessi nel file locale `.claude/settings.local.json`: più permessi pre-approvi, più rischi.
+## What is NOT covered
+- Windows (not supported).
+- Vulnerabilities in Claude Code, the Telegram plugin, Playwright or Bun: report them to their respective authors.
+- Changes you yourself make to the permissions in the local file `.claude/settings.local.json`: the more permissions you pre-approve, the more risk.
 
-## Prima di usarlo, in breve
-1. `scripts/setup.sh` e poi `scripts/doctor.sh`: devono dire zero problemi.
-2. Verifica in due passaggi su Telegram e su GitHub.
-3. Lascia i permessi manuali; allarga solo nel file locale e solo per cose di sola lettura.
-4. `chmod 600 .env`, e mai il token in chat o in un commit.
+## Before using it, in short
+1. `scripts/setup.sh` and then `scripts/doctor.sh`: they must report zero problems.
+2. Two-step verification on Telegram and on GitHub.
+3. Keep permissions manual; widen them only in the local file and only for read-only things.
+4. `chmod 600 .env`, and never put the token in chat or in a commit.

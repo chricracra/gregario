@@ -1,130 +1,130 @@
-# Spostare Gregario su Oracle Cloud Always Free (Ubuntu ARM64)
+# Moving Gregario to Oracle Cloud Always Free (Ubuntu ARM64)
 
-Leggi prima la sezione "Dubbi da sciogliere". Gli script di questa cartella sono scritti per Linux ARM64
-ma **non sono stati provati su Oracle** (sviluppo fatto su Mac): leggili prima di lanciarli.
-In questa guida **[TU]** = lo fai tu a mano, **[SCRIPT]** = lo fa uno script del repo.
+First read the section "Doubts to clear up". The scripts in this folder are written for Linux ARM64
+but **have not been tested on Oracle** (development was done on a Mac): read them before running them.
+In this guide **[YOU]** = you do it by hand, **[SCRIPT]** = a script in the repo does it.
 
-## 0. Dubbi da sciogliere prima
-1. **Istanze inattive.** La documentazione Oracle dice che le istanze Always Free inattive *possono essere recuperate*:
-   inattiva = per 7 giorni, CPU (95° percentile) sotto il 20%, rete sotto il 20% e, per le A1, memoria sotto il 20%.
-   Un bot quasi sempre fermo rischia di rientrarci. La pagina non dice cosa succede all'istanza né se passare a
-   "Pay As You Go" eviti il recupero (dice solo che le risorse Always Free restano gratis). Chiedi conferma a Oracle prima di fidarti.
-2. **Termini di Anthropic.** Non è verificato che i termini ammettano una sessione non presidiata su un server, né l'uso dello stesso login
-   su due macchine insieme. Leggi i termini ufficiali e la sezione "Uso responsabile e termini" del README prima di continuare:
-   tieni le routine leggere e non condividere il tuo login con altri.
-3. **Login che scade.** Il login non dura per sempre: quando scade, la routine ti manda un avviso ⚠️ e devi rifare `/login`.
-   Per questo **non** si usa `claude setup-token` (un token a lunga durata nelle variabili d'ambiente): sarebbe riusare il tuo token di login nel codice.
-4. **Risorse.** Claude Code chiede almeno 4 GB di RAM. La pagina Oracle letta indica per Ampere A1 un totale gratuito di 2 OCPU e 12 GB
-   (ricontrolla i numeri attuali): usa una sola VM con 2 OCPU e 12 GB, oppure almeno 4 GB.
+## 0. Doubts to clear up first
+1. **Idle instances.** Oracle's documentation says that idle Always Free instances *may be reclaimed*:
+   idle = for 7 days, CPU (95th percentile) below 20%, network below 20% and, for A1, memory below 20%.
+   A bot that is almost always idle risks falling into this. The page does not say what happens to the instance, nor whether upgrading to
+   "Pay As You Go" avoids reclamation (it only says that Always Free resources stay free). Ask Oracle for confirmation before relying on it.
+2. **Anthropic's terms.** It has not been verified that the terms allow an unattended session on a server, nor the use of the same login
+   on two machines at once. Read the official terms and the "Responsible use and terms" section of the README before continuing:
+   keep routines light and do not share your login with others.
+3. **Login that expires.** The login does not last forever: when it expires, the routine sends you a ⚠️ alert and you have to run `/login` again.
+   That is why `claude setup-token` (a long-lived token in environment variables) is **not** used: it would mean reusing your login token in the code.
+4. **Resources.** Claude Code asks for at least 4 GB of RAM. The Oracle page I read gives a free total of 2 OCPU and 12 GB for Ampere A1
+   (re-check the current numbers): use a single VM with 2 OCPU and 12 GB, or at least 4 GB.
 
-## 1. Account e macchina **[TU]**
-- Crea tu l'account Oracle Cloud (io non lo creo). Attiva 2FA.
-- Crea una VM `VM.Standard.A1.Flex` con immagine **Ubuntu** (22.04 o 24.04, aarch64), 2 OCPU, 12 GB, disco di 50 GB.
-- Chiave SSH: generala sul tuo Mac (`ssh-keygen -t ed25519`) e incolla **solo la chiave pubblica** nel modulo. Non servono password.
-- Rete: tieni aperta **solo la porta 22**, se puoi limitata al tuo IP. Il bot si collega verso l'esterno: non servono porte in ingresso.
+## 1. Account and machine **[YOU]**
+- Create the Oracle Cloud account yourself (this project never creates accounts for you). Turn on 2FA.
+- Create a `VM.Standard.A1.Flex` VM with an **Ubuntu** image (22.04 or 24.04, aarch64), 2 OCPU, 12 GB, 50 GB disk.
+- SSH key: generate it on your Mac (`ssh-keygen -t ed25519`) and paste **only the public key** into the form. No passwords are needed.
+- Network: keep **only port 22** open, limited to your IP if you can. The bot connects outward: no inbound ports are needed.
 
-## 2. Primo accesso e sistema **[TU, con sudo]**
+## 2. First login and system **[YOU, with sudo]**
 ```bash
-ssh ubuntu@<IP-DELLA-VM>
+ssh ubuntu@<VM-IP>
 sudo apt-get update && sudo apt-get upgrade -y
-sudo timedatectl set-timezone Europe/Rome          # IMPORTANTE: Oracle parte in UTC, altrimenti le "8" non sono le 8 italiane
+sudo timedatectl set-timezone <Your/Timezone>      # IMPORTANT: Oracle starts in UTC, otherwise "8 o'clock" is not your 8 o'clock
 sudo apt-get install -y git curl unzip tmux python3 python3-venv xz-utils ca-certificates
 ```
 
-## 3. Claude Code **[TU]**
-Metodo ufficiale nativo, senza sudo (puoi verificare la firma come descritto nella documentazione di Claude Code):
+## 3. Claude Code **[YOU]**
+Official native method, without sudo (you can verify the signature as described in Claude Code's documentation):
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
 ```
-In alternativa il repository apt firmato (documentazione ufficiale: `code.claude.com/docs/en/setup`).
-Poi il **login, che fai tu**: lancia `claude`; se il browser non si apre, copia l'indirizzo che ti mostra,
-aprilo sul tuo computer e incolla il codice nel terminale. Controlla con `claude auth status --text`.
-Le credenziali sono in `~/.claude/.credentials.json` (permessi 600): non copiarle altrove.
+Alternatively the signed apt repository (official documentation: `code.claude.com/docs/en/setup`).
+Then the **login, which you do yourself**: run `claude`; if the browser does not open, copy the address it shows you,
+open it on your computer and paste the code into the terminal. Check with `claude auth status --text`.
+The credentials are in `~/.claude/.credentials.json` (mode 600): do not copy them elsewhere.
 
-## 4. Il codice **[TU]**
-Il repo è privato: usa una **deploy key** di sola lettura, non la tua password.
+## 4. The code **[YOU]**
+If your repo is private, use a read-only **deploy key**, not your password.
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/gregario_deploy -N ""
-cat ~/.ssh/gregario_deploy.pub        # incolla questa riga su GitHub: repo > Settings > Deploy keys (SENZA "write access")
-GIT_SSH_COMMAND="ssh -i ~/.ssh/gregario_deploy -o IdentitiesOnly=yes" git clone git@github.com:<TUO-UTENTE>/gregario.git
+cat ~/.ssh/gregario_deploy.pub        # paste this line on GitHub: repo > Settings > Deploy keys (WITHOUT "write access")
+GIT_SSH_COMMAND="ssh -i ~/.ssh/gregario_deploy -o IdentitiesOnly=yes" git clone git@github.com:<YOUR-USER>/gregario.git
 cd gregario
 ```
 
-## 5. Preparazione **[SCRIPT]**
+## 5. Preparation **[SCRIPT]**
 ```bash
 deploy/setup-oracle.sh
 ```
-Installa Node.js e Bun nella tua home (con controllo SHA256), poi Playwright MCP e Chromium dentro la cartella.
-Se mancano programmi, ti stampa il comando `sudo` da lanciare. Per Chromium stampa anche le librerie di sistema necessarie:
-installale **[TU, con sudo]** con il comando che ti mostra (è `playwright install-deps`: leggi cosa installa).
+It installs Node.js and Bun in your home (with a SHA256 check), then Playwright MCP and Chromium inside the folder.
+If programs are missing, it prints the `sudo` command to run. For Chromium it also prints the system libraries needed:
+install them **[YOU, with sudo]** with the command it shows (it is `playwright install-deps`: read what it installs).
 
-## 6. Il token **[TU]**
-Non incollarlo in chat e non passarlo da riga di comando (finirebbe nella cronologia della shell):
+## 6. The token **[YOU]**
+Do not paste it in chat and do not pass it on the command line (it would end up in the shell history):
 ```bash
 cp .env.example .env
 nano .env && chmod 600 .env
 ```
-Un solo bot per token: **ferma quello sul Mac** (`scripts/stop.sh` e `scripts/install-launchd.sh uninstall`) prima di avviare quello sul server.
-Per non rifare il pairing puoi copiare `.local/telegram/access.json` dal Mac (contiene il tuo ID Telegram); altrimenti rifai il pairing.
+One bot per token: **stop the one on the Mac** (`scripts/stop.sh` and `scripts/install-launchd.sh uninstall`) before starting the one on the server.
+To avoid redoing the pairing you can copy `.local/telegram/access.json` from the Mac (it contains your Telegram ID); otherwise redo the pairing.
 
-## 7. Plugin e primo avvio **[TU]**
+## 7. Plugin and first start **[YOU]**
 ```bash
 claude plugin install telegram@claude-plugins-official --scope project
 scripts/bot.sh
 ```
-La prima volta compaiono le finestre di fiducia della cartella e di consenso al server MCP `playwright`: **vanno approvate qui, nel terminale**
-(Telegram non le inoltra). Se non hai copiato l'allowlist: pairing con `/telegram:access pair <codice>` e `/telegram:access policy allowlist`.
-Esci con `/exit`, poi:
+The first time, the folder trust and the consent for the `playwright` MCP server appear: **they must be approved here, in the terminal**
+(Telegram does not forward them). If you did not copy the allowlist: pairing with `/telegram:access pair <code>` and `/telegram:access policy allowlist`.
+Leave with `/exit`, then:
 ```bash
-scripts/start.sh              # parte in tmux
-tmux attach -t gregario       # per vederlo; Ctrl-b poi d per staccarti
+scripts/start.sh              # starts in tmux
+tmux attach -t gregario       # to look at it; Ctrl-b then d to detach
 ```
 
-## 8. Routine **[SCRIPT]**
+## 8. Routines **[SCRIPT]**
 ```bash
-deploy/install-cron.sh                        # routine delle 8 + controllo ogni 5 minuti delle routine create da Telegram
-scripts/run-routine.sh morning --dry-run      # prova senza inviare
-scripts/run-routine.sh morning                # invio vero
-scripts/gregario.sh status                    # (o /stato da Telegram) deve dire "Scheduler: ultimo controllo ... fa" entro 5 minuti
+deploy/install-cron.sh                        # the 8 o'clock routine + every-5-minutes check of the routines created from Telegram
+scripts/run-routine.sh morning --dry-run      # try without sending
+scripts/run-routine.sh morning                # real send
+scripts/gregario.sh status                    # (or /status from Telegram) must say "Scheduler: last check ... ago" within 5 minutes
 ```
-Lo script avvisa se il server è in UTC. Se le "8" sono sbagliate, il fuso orario non è impostato (passo 2).
+The script warns you if the server is in UTC. If the "8 o'clock" is wrong, the time zone is not set (step 2).
 
-**Dati personali da portare dal Mac, se li vuoi** (sono fuori da git, li copi tu, per esempio con `scp`; è una tua scelta):
-- `.local/routines/` (routine create da Telegram, comprese gli annunci di lavoro), `.local/memoria.md` (memoria), `.claude/skills/u-*/` (procedure insegnate);
-- `.local/telegram/access.json` (allowlist), se non vuoi rifare il pairing.
-- Il **profilo fluido dei permessi** (`.claude/settings.local.json`) **non** va copiato così com'è: contiene percorsi del Mac. Sul server crealo partendo da `.claude/settings.fluid.example.json` (e dopo il primo avvio approva il consenso MCP `playwright`). Le protezioni principali (strumenti avanzati di Playwright e connettori Gmail/Drive/Docs/Sheets/Slides/Calendar negati) sono già nel repository, quindi ci sono anche senza questo file.
-Le routine create sul Mac partono dal server solo se il Mac **non** le esegue più: fermalo (`scripts/stop.sh`, `scripts/install-launchd.sh uninstall` e `uninstall tick`).
+**Personal data to bring from the Mac, if you want it** (they are outside git, you copy them yourself, for example with `scp`; it is your choice):
+- `.local/routines/` (routines created from Telegram), `.local/memory.md` (memory), `.claude/skills/u-*/` (taught procedures);
+- `.local/telegram/access.json` (allowlist), if you do not want to redo the pairing.
+- The **relaxed permission profile** (`.claude/settings.local.json`) must **not** be copied as it is: it contains Mac paths. On the server create it starting from `.claude/settings.fluid.example.json` (and after the first start approve the `playwright` MCP consent). The main protections (Playwright's advanced tools and the Gmail/Drive/Docs/Sheets/Slides/Calendar connectors denied) are already in the repository, so they are there even without this file.
+Routines created on the Mac run from the server only if the Mac **no longer** runs them: stop it (`scripts/stop.sh`, `scripts/install-launchd.sh uninstall` and `uninstall tick`).
 
-**Vocali sul server:** `mlx_whisper` è solo per Mac, quindi sul server si usa un motore portabile, `faster-whisper`: solo CPU, offline, senza chiavi né costi.
-Lo installi con `scripts/install-whisper.sh` (circa 700 MB tra librerie e modello, tutto dentro la cartella; scarica il modello una volta sola).
-- Ho verificato che per Ubuntu ARM64 (22.04 e 24.04) esistono già i pacchetti compilati, e l'ho provato su Mac. **Non l'ho provato su Oracle.**
-- È meno preciso del modello grande usato sul Mac: sul vocale di prova il testo del modello `small` era simile solo al 58%. Per più precisione `scripts/install-whisper.sh medium` (più lento, più memoria); per più velocità `base`. Il modello si fissa nel `.env` con `WHISPER_MODEL`.
-- Quanto sarà lento su 2 core ARM non lo so: su questo Mac sono 4,7 secondi per un audio di 6. Misuralo con un vocale vero.
-- Senza il motore, il bot risponde che non riesce a capire il vocale e chiede di scrivere a testo.
+**Voice messages on the server:** `mlx_whisper` is Mac-only, so on the server a portable engine is used, `faster-whisper`: CPU only, offline, no keys and no cost.
+You install it with `scripts/install-whisper.sh` (about 700 MB between libraries and model, all inside the folder; it downloads the model only once).
+- I verified that prebuilt packages already exist for Ubuntu ARM64 (22.04 and 24.04), and I tried it on a Mac. **I did not try it on Oracle.**
+- It is less accurate than the large model used on the Mac: on the test voice message the text from the `small` model was only 58% similar. For more accuracy `scripts/install-whisper.sh medium` (slower, more memory); for more speed `base`. The model is set in `.env` with `WHISPER_MODEL`.
+- How slow it will be on 2 ARM cores I do not know: on this Mac it is 4.7 seconds for 6 seconds of audio. Measure it with a real voice message.
+- Without the engine, the bot answers that it cannot understand the voice message and asks you to write in text.
 
-**Controllo facoltativo dopo l'installazione:** `tests/run.sh` (servono `bash`, `perl` e `python3`; lo shellcheck è facoltativo).
+**Optional check after installing:** `tests/run.sh` (needs `bash`, `perl` and `python3`; shellcheck is optional).
 
-## 9. Ripartenza dopo un riavvio (facoltativo)
-**[TU, con sudo, una volta]** `sudo loginctl enable-linger "$USER"` — poi **[SCRIPT]** `deploy/install-systemd.sh`.
-Fallo solo dopo il primo avvio a mano (passo 7), altrimenti il servizio resta fermo sulle finestre di fiducia.
+## 9. Restart after a reboot (optional)
+**[YOU, with sudo, once]** `sudo loginctl enable-linger "$USER"` — then **[SCRIPT]** `deploy/install-systemd.sh`.
+Do it only after the first manual start (step 7), otherwise the service stays stuck on the trust prompts.
 
-## 10. Se il bot si blocca
-Il bot chiede il permesso per ogni azione che non è pre-approvata. Se tu non rispondi, **aspetta** (non si rompe).
-1. **Da Telegram:** per Bash la richiesta arriva anche in chat, con i pulsanti Allow e Deny (verificato il 2026-12-01). Il messaggio iniziale dice solo
-   "Permission: Bash": per vedere il comando tocca **See more** prima di approvare. Per gli altri strumenti (per esempio il browser) non è
-   ancora provato: fai un test da casa prima di contarci fuori. Se non arriva, usa il punto 2.
-2. **Da SSH:** `ssh` nel server e `tmux attach -t gregario`, poi rispondi alla richiesta. Dal telefono funzionano app come Termius.
-3. **Per le cose che rifai spesso:** pre-approva in `.claude/settings.json` solo strumenti precisi e di sola lettura (come è già per `reply`).
-   Mai le azioni che cambiano qualcosa.
-4. **Per i compiti pianificati:** trasformali in routine (`routines/<nome>.prompt.md` e `scripts/run-routine.sh`): con `claude -p` ciò che non è
-   pre-approvato viene rifiutato e basta, non resta in attesa.
-5. **Chromium non parte** (errore su sandbox o namespace): è un possibile sintomo su Ubuntu, non l'ho verificato. Controlla prima le librerie di sistema
-   del passo 5 e i messaggi in `.local/logs/test-browser.log`. Non usare `--no-sandbox` come prima soluzione: toglie una protezione del browser.
-6. **Il bot non risponde per niente:** `claude auth status --text` (login scaduto? rifai `/login`), `scripts/check-telegram.sh` (token),
-   `tmux ls` (la sessione c'è?), e un solo bot per token (errore 409 = due copie attive).
+## 10. If the bot gets stuck
+The bot asks for permission for every action that is not pre-approved. If you do not answer, it **waits** (it does not break).
+1. **From Telegram:** for Bash the request also arrives in chat, with the Allow and Deny buttons (verified on 2026-12-01). The first message only says
+   "Permission: Bash": to see the command tap **See more** before approving. For other tools (for example the browser) it is not
+   tested yet: run a test from home before counting on it while away. If it does not arrive, use point 2.
+2. **From SSH:** `ssh` into the server and `tmux attach -t gregario`, then answer the request. From a phone, apps like Termius work.
+3. **For things you repeat often:** pre-approve in `.claude/settings.json` only precise, read-only tools (as is already done for `reply`).
+   Never the actions that change something.
+4. **For scheduled tasks:** turn them into routines (`routines/<name>.prompt.md` and `scripts/run-routine.sh`): with `claude -p` whatever is not
+   pre-approved is simply refused, it does not wait.
+5. **Chromium does not start** (sandbox or namespace error): it is a possible symptom on Ubuntu, I have not verified it. First check the system libraries
+   from step 5 and the messages in `.local/logs/test-browser.log`. Do not use `--no-sandbox` as a first fix: it removes a browser protection.
+6. **The bot does not answer at all:** `claude auth status --text` (login expired? run `/login` again), `scripts/check-telegram.sh` (token),
+   `tmux ls` (is the session there?), and one bot per token (error 409 = two copies active).
 
-## 11. Sicurezza del server
-- Solo SSH con chiave, nessuna password. Nessuna porta in ingresso oltre la 22.
-- Aggiornamenti: Ubuntu installa da solo quelli di sicurezza; ogni tanto fai `sudo apt-get update && sudo apt-get upgrade`.
-- Il server tiene il token del bot e il login di Claude: proteggi l'accesso SSH come proteggi il telefono.
-- Cancellare i dati: `scripts/wipe-data.sh` e la tabella nel README.
+## 11. Server security
+- SSH with a key only, no password. No inbound ports other than 22.
+- Updates: Ubuntu installs security ones by itself; from time to time run `sudo apt-get update && sudo apt-get upgrade`.
+- The server holds the bot token and the Claude login: protect SSH access the way you protect your phone.
+- Deleting data: `scripts/wipe-data.sh` and the table in the README.

@@ -1,12 +1,12 @@
-## Cosa cambia e perché
+## What changes and why
 
-## Come l'ho provato (e cosa NON ho potuto provare)
+## How I tested it (and what I could NOT test)
 
-## Lista di controllo
-- [ ] `tests/run.sh` passa
-- [ ] `scripts/prepublish-check.sh --skip-tests` non trova problemi
-- [ ] nessun dato personale né percorso del mio computer
-- [ ] nessun permesso in più in `.claude/settings.json` (solo `reply` di Telegram è pre-approvato)
-- [ ] se tocco file sensibili (`settings.json`, `CLAUDE.md`, `bot.sh`, `run-routine.sh`, subagenti) ho spiegato perché non indebolisce le protezioni
-- [ ] funziona su macOS e Linux, oppure ho scritto quale non ho potuto provare
-- [ ] documentazione aggiornata
+## Checklist
+- [ ] `tests/run.sh` passes
+- [ ] `scripts/prepublish-check.sh --skip-tests` finds no problems
+- [ ] no personal data and no path of my computer
+- [ ] no extra permission in `.claude/settings.json` (only Telegram's `reply` is pre-approved)
+- [ ] if I touch sensitive files (`settings.json`, `CLAUDE.md`, `bot.sh`, `run-routine.sh`, subagents) I explained why it does not weaken the protections
+- [ ] works on macOS and Linux, or I wrote which one I could not try
+- [ ] documentation updated

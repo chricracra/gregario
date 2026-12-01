@@ -1,36 +1,36 @@
-# Licenze di terze parti
+# Third-party licenses
 
-Gregario è sotto licenza **MIT** (vedi `LICENSE`). Usa i programmi qui sotto **senza includerli nel repository**:
-vengono installati sulla tua macchina. Controllo fatto il 2026-12-01 (aggiornato per la Fase 2).
+Gregario is under the **MIT** license (see `LICENSE`). It uses the programs below **without including them in the repository**:
+they are installed on your machine. Check done on 2026-12-01 (updated for Phase 2).
 
-## Dipendenze del progetto (`package-lock.json`)
+## Project dependencies (`package-lock.json`)
 
-| Pacchetto | Versione | Licenza | Uso |
+| Package | Version | License | Use |
 |---|---|---|---|
-| `@playwright/mcp` | 0.0.86 | Apache-2.0 | server MCP del browser |
-| `playwright` | 1.66.0-alpha-2026-11-18 | Apache-2.0 | dipendenza di `@playwright/mcp` |
-| `playwright-core` | 1.66.0-alpha-2026-11-18 | Apache-2.0 | dipendenza di `@playwright/mcp` |
+| `@playwright/mcp` | 0.0.86 | Apache-2.0 | browser MCP server |
+| `playwright` | 1.66.0-alpha-2026-11-18 | Apache-2.0 | dependency of `@playwright/mcp` |
+| `playwright-core` | 1.66.0-alpha-2026-11-18 | Apache-2.0 | dependency of `@playwright/mcp` |
 
-## Componenti installati a parte
+## Components installed separately
 
-| Componente | Licenza | Nota |
+| Component | License | Note |
 |---|---|---|
-| Plugin Telegram per Claude Code (`telegram@claude-plugins-official`) | Apache-2.0 | le sue dipendenze `grammy` e `@modelcontextprotocol/sdk` sono MIT |
-| Chromium di Playwright | BSD-3-Clause e licenze di sue componenti | scaricato in `.local/browsers/` |
-| Claude Code | termini commerciali di Anthropic | programma ufficiale, non ridistribuito qui |
-| gitleaks | MIT | scansione segreti |
-| tmux | ISC | sessione in background |
-| Bun | MIT (con componenti LGPL-2.0+, Apache-2.0, BSD, ecc.) | serve al plugin Telegram |
-| faster-whisper 1.2.1, CTranslate2, onnxruntime | MIT | trascrizione dei vocali (`scripts/install-whisper.sh`), in `.local/venv-whisper/` |
-| PyAV (`av`), tokenizers, huggingface-hub, numpy | BSD-3-Clause, Apache-2.0, BSD-3-Clause | dipendenze di faster-whisper. I pacchetti di PyAV contengono librerie FFmpeg con licenze proprie (LGPL/GPL secondo la compilazione): installate, non ridistribuite |
-| Modello Whisper "small" (convertito per CTranslate2) | MIT secondo Whisper di OpenAI (scheda del modello non letta: da ricontrollare) | scaricato in `.local/models/` |
-| Python 3 (solo libreria standard) | PSF License | `scripts/gregario.py` e i test: nessun pacchetto aggiuntivo |
-| shellcheck (strumento di sviluppo, via `shellcheck-py`) | GPL-3.0-or-later | solo controllo degli script, installato in `.local/pylibs/`, **non** incluso nel repo |
-| `actions/checkout` (GitHub Actions) | MIT | usata dalla CI, fissata per codice del commit |
-| gitleaks nella CI | MIT | scaricato a ogni esecuzione in versione fissata, con controllo SHA256 |
+| Telegram plugin for Claude Code (`telegram@claude-plugins-official`) | Apache-2.0 | its dependencies `grammy` and `@modelcontextprotocol/sdk` are MIT |
+| Playwright's Chromium | BSD-3-Clause and the licenses of its components | downloaded into `.local/browsers/` |
+| Claude Code | Anthropic's commercial terms | official program, not redistributed here |
+| gitleaks | MIT | secret scanning |
+| tmux | ISC | background session |
+| Bun | MIT (with LGPL-2.0+, Apache-2.0, BSD, etc. components) | needed by the Telegram plugin |
+| faster-whisper 1.2.1, CTranslate2, onnxruntime | MIT | voice transcription (`scripts/install-whisper.sh`), in `.local/venv-whisper/` |
+| PyAV (`av`), tokenizers, huggingface-hub, numpy | BSD-3-Clause, Apache-2.0, BSD-3-Clause | dependencies of faster-whisper. PyAV's packages contain FFmpeg libraries with their own licenses (LGPL/GPL depending on the build): installed, not redistributed |
+| Whisper "small" model (converted for CTranslate2) | MIT according to OpenAI's Whisper (model card not read: to be re-checked) | downloaded into `.local/models/` |
+| Python 3 (standard library only) | PSF License | `scripts/gregario.py` and the tests: no additional packages |
+| shellcheck (development tool, via `shellcheck-py`) | GPL-3.0-or-later | script checking only, installed in `.local/pylibs/`, **not** included in the repo |
+| `actions/checkout` (GitHub Actions) | MIT | used by the CI, pinned by commit hash |
+| gitleaks in the CI | MIT | downloaded on every run in a pinned version, with a SHA256 check |
 
-## Compatibilità
-- MIT, ISC, BSD e Apache-2.0 sono compatibili con una licenza MIT per l'uso come dipendenze.
-- Se un giorno **ridistribuirai** questi componenti (per esempio un'immagine Docker con dentro Chromium o Bun),
-  dovrai rispettare i loro avvisi di licenza (`NOTICE` di Apache-2.0, parti LGPL di Bun). Oggi non lo fai.
-- Questo file è un controllo tecnico, non un parere legale.
+## Compatibility
+- MIT, ISC, BSD and Apache-2.0 are compatible with an MIT license for use as dependencies.
+- If one day you **redistribute** these components (for example a Docker image with Chromium or Bun inside),
+  you will have to respect their license notices (Apache-2.0 `NOTICE`, LGPL parts of Bun). Today you do not.
+- This file is a technical check, not legal advice.
