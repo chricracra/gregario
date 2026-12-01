@@ -134,6 +134,13 @@ Read this section before using Gregario or recommending it to others.
   at most 5 active routines, never more than once an hour, web search only, effort `low`. Do not work around these limits.
   Heavy, shared or commercial use needs an API key under the
   [Commercial Terms](https://www.anthropic.com/legal/commercial-terms); Gregario, as shipped, does **not** configure API keys.
+- **Automation: check it yourself.** As read on 2026-12-01, the Consumer Terms forbid accessing the services "through automated or non-human means,
+  whether through a bot, script, or otherwise", unless you use an API key "or where we otherwise explicitly permit it". Claude Code documents
+  non-interactive mode (`claude -p`) and the Telegram channel as features, but no sentence says explicitly that a scheduled script using a subscription login is allowed.
+  Gregario's routines run `claude -p` from launchd or cron, and the bot is a long-running session, so whether this fits the terms is **your** call and **your** risk.
+  For certainty, ask Anthropic's support in writing. To lower the risk, use only the official Telegram plugin and switch the routines off
+  (`scripts/install-launchd.sh uninstall`, `uninstall tick`; on Linux `deploy/install-cron.sh remove`).
+  Other projects that use a subscription login do not change what the terms say.
 - **No affiliation.** A personal project, not affiliated with or approved by Anthropic or Telegram, with no warranty (MIT license, "as is").
   The project name contains no third-party names or logos: the text only says that it uses Claude Code.
 

@@ -119,6 +119,7 @@ class TestRepo(unittest.TestCase):
                      "https://code.claude.com/docs/en/legal-and-compliance", "https://www.anthropic.com/legal/commercial-terms"):
             with self.subTest(link=link):
                 self.assertIn(link, readme)
+        self.assertIn("automated or non-human means", readme)         # the automation clause of the Consumer Terms is quoted
         promo = re.compile(r"sempre acces|sempre attiv|always[- ]on|24/7|24 ore su 24|24 hours a day|round[- ]the[- ]clock", re.IGNORECASE)
         for name in ("README.md", "package.json"):
             with self.subTest(file=name):
