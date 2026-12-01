@@ -170,6 +170,10 @@ else
   cat "$errfile" >> "$LOG"
   # Removes from the result the lines that mention blocked sites (config/blocked-domains.txt), then limits the length
   if [ -n "${msg//[[:space:]]/}" ]; then msg="$(printf '%s' "$msg" | "$GREG" filter-output 2>>"$LOG")"; fi
+  # Checks that the links answer and removes the lines whose links do not (the script does it, not the model)
+  if [ -n "${msg//[[:space:]]/}" ]; then
+    checked="$(printf '%s' "$msg" | "$GREG" check-links --language="$language" 2>>"$LOG")" && msg="$checked"
+  fi
 fi
 msg="${msg:0:3900}"   # Telegram accepts at most 4096 characters
 

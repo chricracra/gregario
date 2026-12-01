@@ -7,10 +7,17 @@ For tests the root can be moved with GREGARIO_ROOT and the time fixed with GREGA
 """
 import argparse
 import datetime as dt
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
+import ssl
 import sys
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # "System" routines: launched directly by launchd/cron (not by the scheduler).
@@ -726,6 +733,164 @@ def cmd_filter_output(_args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- link check (before a routine's text is sent)
+# The script (not the model) checks that the links of a routine's message answer, and removes the lines whose links do not.
+# One HEAD request per link (a small GET if the site does not like HEAD); the page content is never read.
+# Safety: only http/https on ports 80 and 443, never a private, loopback, link-local or otherwise non-public address
+# (checked when connecting, so a DNS trick cannot slip through, and again on every redirect), at most 4 redirects.
+
+LINK_MAX_CHECKED = 15                 # more than this are not checked and stay in the text
+LINK_TIMEOUT = 8                      # seconds per request
+LINK_DEADLINE = 15                    # seconds for one link, redirects included
+LINK_REDIRECTS = 4
+LINK_ALIVE_STATUS = (401, 403, 405, 429)    # the site answers but does not like bots: the link is probably fine
+LINK_URL_RE = re.compile(r"https?://(?:\[[0-9a-fA-F:.]+\]|[^\s)>\]\"'<\[/?#]+)[^\s)>\]\"'<]*", re.I)
+LINK_USER_AGENT = "Gregario-link-check/1 (personal assistant; checks that a link answers)"
+LINK_TEXT = {
+    "en": {"removed": "ℹ️ %d link(s) removed because they did not answer (%s).",
+           "unverified": "ℹ️ Links not verified: no connection.",
+           "nothing": "No result left: every link was removed because it did not answer."},
+    "it": {"removed": "ℹ️ %d link rimossi perché non rispondono (%s).",
+           "unverified": "ℹ️ Link non verificati: nessuna connessione.",
+           "nothing": "Nessun risultato rimasto: ogni link è stato tolto perché non risponde."},
+}
+
+
+class LinkRefused(Exception):
+    """The address is not allowed (not public, wrong scheme or port)."""
+
+
+def link_ip_ok(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    if ip.is_global:
+        return True
+    return bool(os.environ.get("GREGARIO_LINKCHECK_ALLOW_LOOPBACK")) and ip.is_loopback      # test seam only
+
+
+def resolve_public(host: str, port: int) -> str:
+    """Returns an IP address of the host, but only if EVERY address it resolves to is public."""
+    addresses = [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+    if not addresses or not all(link_ip_ok(a) for a in addresses):
+        raise LinkRefused(host)
+    return addresses[0]
+
+
+class SafeHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.create_connection((resolve_public(self.host, self.port), self.port), self.timeout)
+
+
+class SafeHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        sock = socket.create_connection((resolve_public(self.host, self.port), self.port), self.timeout)
+        self.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+
+
+def probe(url: str, method: str, timeout: float):
+    """One request, no redirects followed. Returns (status, Location header)."""
+    parts = urllib.parse.urlsplit(url)
+    https = parts.scheme == "https"
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise LinkRefused(url)
+    port = parts.port or (443 if https else 80)
+    if port not in (80, 443) and not os.environ.get("GREGARIO_LINKCHECK_ALLOW_LOOPBACK"):
+        raise LinkRefused(url)
+    conn = (SafeHTTPSConnection if https else SafeHTTPConnection)(parts.hostname, port, timeout=timeout)
+    try:
+        conn.request(method, urllib.parse.urlunsplit(("", "", parts.path or "/", parts.query, "")),
+                     headers={"User-Agent": LINK_USER_AGENT, "Accept": "*/*", "Connection": "close"})
+        response = conn.getresponse()
+        return response.status, response.getheader("Location")
+    finally:
+        conn.close()
+
+
+def check_url(url: str):
+    """Returns ("ok", status) | ("dead", status) | ("refused", host) | ("neterr", reason)."""
+    deadline = time.monotonic() + LINK_DEADLINE
+    current, method = url, "HEAD"
+    for _ in range(2 * LINK_REDIRECTS + 3):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return "neterr", "timeout"
+        try:
+            status, location = probe(current, method, min(LINK_TIMEOUT, left))
+        except LinkRefused:
+            return "refused", host_of(current)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if method == "HEAD":                    # some servers drop HEAD requests: try once with GET
+                method = "GET"
+                continue
+            return "neterr", type(exc).__name__
+        if status in (301, 302, 303, 307, 308) and location:
+            current = urllib.parse.urljoin(current, location)
+            continue
+        if 200 <= status < 400 or status in LINK_ALIVE_STATUS:
+            return "ok", status
+        if method == "HEAD":                        # confirm a failure with GET before calling the link dead
+            method = "GET"
+            continue
+        return "dead", status
+    return "dead", "too many redirects"
+
+
+def clean_url(raw: str) -> str:
+    return raw.rstrip(".,;:!?")
+
+
+def host_of(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).hostname or "?"
+    except ValueError:
+        return "?"
+
+
+def cmd_check_links(args) -> int:
+    """Reads a text on stdin, removes the lines with links that do not answer, adds a one-line note."""
+    text = sys.stdin.read()
+    texts = LINK_TEXT["it" if (args.language or "").lower().startswith("ital") else "en"]
+    if os.environ.get("GREGARIO_LINKCHECK") == "off":
+        sys.stdout.write(text)
+        return 0
+    urls = []
+    for raw in LINK_URL_RE.findall(text):
+        url = clean_url(raw)
+        if url not in urls:
+            urls.append(url)
+    to_check = urls[:LINK_MAX_CHECKED]
+    if not to_check:
+        sys.stdout.write(text)
+        return 0
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = dict(zip(to_check, pool.map(check_url, to_check)))
+    if all(kind == "neterr" for kind, _ in results.values()):
+        # nothing could be verified (probably no connection): do not throw the text away
+        print(text.rstrip("\n") + "\n\n" + texts["unverified"])
+        print("link check: %d links, none could be verified" % len(to_check), file=sys.stderr)
+        return 0
+    bad = {url for url, (kind, _) in results.items() if kind != "ok"}
+    kept, hosts = [], []
+    for line in text.splitlines():
+        line_bad = [clean_url(raw) for raw in LINK_URL_RE.findall(line) if clean_url(raw) in bad]
+        if line_bad:
+            for url in line_bad:
+                host = host_of(url)
+                if host not in hosts:
+                    hosts.append(host)
+        else:
+            kept.append(line)
+    out = "\n".join(kept).strip("\n")
+    if bad:
+        if not out:
+            out = texts["nothing"]
+        out += "\n\n" + texts["removed"] % (len(bad), ", ".join(hosts[:4]))
+    print(out)
+    print("link check: %d links, %d removed" % (len(to_check), len(bad)), file=sys.stderr)
+    return 0
+
+
 def routine_summary(r: dict, title: str) -> str:
     parsed = parse_schedule(r["schedule"])
     active = sum(1 for x in load_routines() if x.get("enabled", True) and x["id"] != r["id"]) + (1 if r.get("enabled", True) else 0)
@@ -1036,6 +1201,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
+    p = sub.add_parser("check-links", help="(internal) removes lines whose links do not answer")
+    p.add_argument("--language", default="")
+    p.set_defaults(func=cmd_check_links)
     sub.add_parser("tick", help="(internal) starts the routines that are due").set_defaults(func=cmd_tick)
     return parser
 

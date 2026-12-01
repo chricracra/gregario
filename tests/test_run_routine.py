@@ -39,7 +39,7 @@ class RunRoutineBase(unittest.TestCase):
         env = dict(os.environ)
         for var in ("GREGARIO_ROOT", "GREGARIO_NOW", "GREGARIO_RUN_CMD", "STUB_OUT", "STUB_ERR", "STUB_EXIT"):
             env.pop(var, None)
-        env.update(CLAUDE_BIN=str(self.stub), GREGARIO_SEND_STDOUT="1", ARGS_FILE=str(self.args_file))
+        env.update(CLAUDE_BIN=str(self.stub), GREGARIO_SEND_STDOUT="1", ARGS_FILE=str(self.args_file), GREGARIO_LINKCHECK="off")   # no real network in tests
         env.update(extra)
         return env
 
@@ -244,6 +244,27 @@ class TestRoutineFromTelegram(RunRoutineBase):
         paused = self.run_routine("reminder")
         self.assertEqual(paused.stdout.strip(), "")
         self.assertEqual(self.runs()[-1]["status"], "skipped")
+
+    def test_links_are_checked_before_sending(self):
+        import http.server, threading
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_HEAD(self):
+                self.send_response(200 if self.path == "/ok" else 404); self.send_header("Content-Length", "0"); self.end_headers()
+            do_GET = do_HEAD
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            self.add_routine()
+            base = "http://127.0.0.1:%d" % server.server_address[1]
+            out = "Good ad - %s/ok\nBroken ad - %s/gone" % (base, base)
+            result = self.run_routine("search-test", STUB_OUT=out, GREGARIO_LINKCHECK="", GREGARIO_LINKCHECK_ALLOW_LOOPBACK="1")
+        finally:
+            server.shutdown(); server.server_close()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[TELEGRAM] Good ad", result.stdout)
+        self.assertNotIn("Broken ad", result.stdout)
+        self.assertIn("1 link(s) removed", result.stdout)
 
     def test_without_tools_nothing_is_pre_approved(self):
         self.add_routine(tools=None)

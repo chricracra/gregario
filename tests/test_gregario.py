@@ -2,11 +2,13 @@
 Run them with:  python3 -m unittest discover -s tests -v
 """
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -519,6 +521,148 @@ class TestFixedMessageRoutine(Base):
     def test_counts_as_an_active_routine_and_runs_from_the_scheduler(self):
         self.add_fixed()
         self.assertIn("Routines created by you: 1 active out of 5", self.run_cmd("status")[1])
+
+
+class QuietHandler(http.server.BaseHTTPRequestHandler):
+    """A tiny site for the link checker tests: it counts the requests it receives."""
+    seen = []
+
+    def log_message(self, *args):
+        pass
+
+    def respond(self):
+        QuietHandler.seen.append((self.command, self.path))
+        path = self.path.split("?")[0]
+        if path == "/ok":
+            self.send_response(200)
+        elif path == "/gone":
+            self.send_response(404)
+        elif path == "/nohead":                        # refuses HEAD, answers GET
+            self.send_response(405 if self.command == "HEAD" else 200)
+        elif path == "/headquirk":                     # wrongly says 404 to HEAD, fine with GET
+            self.send_response(404 if self.command == "HEAD" else 200)
+        elif path == "/forbidden":
+            self.send_response(403)
+        elif path == "/redir":
+            self.send_response(302); self.send_header("Location", "/ok")
+        elif path == "/redir-private":
+            self.send_response(302); self.send_header("Location", "http://169.254.169.254/latest/meta-data")
+        elif path == "/loop":
+            self.send_response(302); self.send_header("Location", "/loop")
+        else:
+            self.send_response(500)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_HEAD = do_GET = respond
+
+
+class TestLinkCheck(Base):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        cls.port = cls.server.server_address[1]
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        super().setUp()
+        QuietHandler.seen.clear()
+        os.environ["GREGARIO_LINKCHECK_ALLOW_LOOPBACK"] = "1"      # test seam: the test site is on this computer
+
+    def tearDown(self):
+        for var in ("GREGARIO_LINKCHECK_ALLOW_LOOPBACK", "GREGARIO_LINKCHECK"):
+            os.environ.pop(var, None)
+        super().tearDown()
+
+    def url(self, path):
+        return "http://127.0.0.1:%d%s" % (self.port, path)
+
+    def check(self, text, *extra):
+        return self.run_cmd("check-links", *extra, stdin=text)
+
+    def test_keeps_working_links_and_removes_the_others(self):
+        text = "\n".join(["Ads for today", "Ad A - " + self.url("/ok"), "Ad B - " + self.url("/gone"), "Ad C - " + self.url("/nohead"),
+                          "Ad D - " + self.url("/forbidden"), "Ad E - " + self.url("/redir"), "Ad F - " + self.url("/headquirk"),
+                          "Ad G - " + self.url("/loop"), "Ad H - " + self.url("/redir-private")])
+        rc, out, err = self.check(text)
+        self.assertEqual(rc, 0)
+        for kept in ("Ads for today", "Ad A", "Ad C", "Ad D", "Ad E", "Ad F"):
+            self.assertIn(kept, out)
+        for removed in ("Ad B", "Ad G", "Ad H"):
+            self.assertNotIn(removed, out)
+        self.assertIn("3 link(s) removed", out)
+        self.assertIn("127.0.0.1", out.split("removed")[1])
+        self.assertNotIn("http", out.split("ℹ️")[1])                 # the note itself carries no links
+        self.assertIn("3 removed", err)
+        self.assertNotIn(("GET", "/latest/meta-data"), QuietHandler.seen)
+
+    def test_italian_note(self):
+        rc, out, _ = self.check("Annuncio - " + self.url("/gone") + "\nAltro - " + self.url("/ok"), "--language", "Italian")
+        self.assertIn("1 link rimossi", out)
+        self.assertIn("Altro", out)
+
+    def test_everything_removed_gives_a_clear_message(self):
+        rc, out, _ = self.check("Ad A - " + self.url("/gone") + "\nAd B - " + self.url("/loop"))
+        self.assertEqual(rc, 0)
+        self.assertIn("No result left", out)
+        self.assertNotIn("Ad A", out)
+
+    def test_text_without_links_is_unchanged(self):
+        rc, out, _ = self.check("Good morning, have a nice day!\n")
+        self.assertEqual(out, "Good morning, have a nice day!\n")
+
+    def test_punctuation_after_a_link_is_not_part_of_it(self):
+        rc, out, _ = self.check("See (%s)." % self.url("/ok"))
+        self.assertEqual(out.strip(), "See (%s)." % self.url("/ok"))
+        self.assertTrue(any(path == "/ok" for _, path in QuietHandler.seen))
+
+    def test_private_addresses_are_never_requested(self):
+        del os.environ["GREGARIO_LINKCHECK_ALLOW_LOOPBACK"]        # the real rule: only public addresses
+        text = "\n".join(["Ad A - " + self.url("/ok"), "Ad B - http://localhost/x", "Ad C - http://192.168.1.10/x", "Ad D - http://[::1]/x",
+                          "Ad E - http://169.254.169.254/latest", "Ad F - http://10.0.0.5:8080/x", "Ad G - ftp://example.org/file",
+                          "Ad H - http://user:pass@example.org/x"])
+        rc, out, _ = self.check(text)
+        self.assertEqual(rc, 0)
+        self.assertIn("7 link(s) removed", out)                      # every http(s) link was refused ...
+        self.assertIn("Ad G - ftp://example.org/file", out)          # ... the ftp line is not a link we check, so it stays
+        for gone in ("Ad A", "Ad B", "Ad C", "Ad D", "Ad E", "Ad F", "Ad H"):
+            self.assertNotIn(gone, out)
+        self.assertEqual(QuietHandler.seen, [])                      # no request reached the test site
+
+    def test_when_nothing_can_be_verified_the_text_is_kept(self):
+        closed = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        port = closed.server_address[1]
+        closed.server_close()                                         # nothing listens on this port any more
+        text = "Ad A - http://127.0.0.1:%d/a\nAd B - http://127.0.0.1:%d/b" % (port, port)
+        rc, out, _ = self.check(text)
+        self.assertIn("Ad A", out)
+        self.assertIn("Ad B", out)
+        self.assertIn("Links not verified", out)
+
+    def test_a_mix_of_working_and_unreachable_links(self):
+        closed = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        port = closed.server_address[1]
+        closed.server_close()
+        rc, out, _ = self.check("Ad A - %s\nAd B - http://127.0.0.1:%d/b" % (self.url("/ok"), port))
+        self.assertIn("Ad A", out)
+        self.assertNotIn("Ad B", out)
+
+    def test_only_the_first_links_are_checked(self):
+        text = "\n".join("Ad %d - %s" % (i, self.url("/ok?n=%d" % i)) for i in range(20))
+        rc, out, _ = self.check(text)
+        self.assertEqual(len(QuietHandler.seen), 15)
+        self.assertIn("Ad 19", out)                                   # the links beyond the limit stay in the text
+
+    def test_can_be_switched_off(self):
+        os.environ["GREGARIO_LINKCHECK"] = "off"
+        rc, out, _ = self.check("Ad - " + self.url("/gone"))
+        self.assertIn("/gone", out)
+        self.assertEqual(QuietHandler.seen, [])
 
 
 class TestScheduler(Base):
