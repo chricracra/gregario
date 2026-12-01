@@ -88,6 +88,46 @@ class TestBotFlags(unittest.TestCase):
                 self.assertIn(message, err)
 
 
+class TestOnboardingNote(unittest.TestCase):
+    """ensure_local_dirs writes the first-start note only while there is nothing to remember it by."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        shutil.copytree(ROOT / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ensure(self):
+        subprocess.run(["bash", "-c", "source scripts/lib-env.sh; ROOT=%s ensure_local_dirs" % self.root], cwd=self.root,
+                       env=dict(os.environ, GREGARIO_PATH_EXACT="1"), capture_output=True, text=True, timeout=30, check=True)
+        return self.root / ".local" / "onboarding.md"
+
+    def test_first_start_writes_the_note(self):
+        note = self.ensure()
+        text = note.read_text(encoding="utf-8")
+        self.assertIn("First start", text)
+        self.assertIn("3 or 4 short questions", text)
+        self.assertIn("scripts/gregario.sh agent onboarding done", text)
+        self.assertIn("gregario-agents", text)
+
+    def test_not_again_once_done(self):
+        (self.root / ".local" / "state").mkdir(parents=True)
+        (self.root / ".local" / "state" / "onboarding-done").write_text("x", encoding="utf-8")
+        self.assertFalse(self.ensure().exists())
+
+    def test_not_when_the_owner_already_has_a_subagent(self):
+        (self.root / ".claude" / "agents").mkdir(parents=True)
+        (self.root / ".claude" / "agents" / "u-research.md").write_text("x", encoding="utf-8")
+        self.assertFalse(self.ensure().exists())
+
+    def test_an_existing_note_is_left_alone(self):
+        note = self.ensure()
+        note.write_text("my edit\n", encoding="utf-8")
+        self.assertEqual(self.ensure().read_text(encoding="utf-8"), "my edit\n")
+
+
 STREAM_STUB = r'''#!/usr/bin/env bash
 # fake claude for the measurement tool: STUB_MODE=ok | flaky (the connector is missing on every other run)
 state="$STUB_STATE"; n=$(( $(cat "$state" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$state"

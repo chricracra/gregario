@@ -325,6 +325,39 @@ def check_browser(r: Report) -> None:
         r.add("warn", "the browser subagent .claude/agents/browser.md is missing: the bot cannot open pages", "restore it from the repository")
 
 
+AGENT_TOOLS_ALLOWED = {"WebSearch", "WebFetch", "Read", "Grep", "Glob"}
+BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_find_in_page",
+                 "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"}
+AGENT_FORBIDDEN_KEYS = ("mcpServers", "hooks", "permissionMode", "isolation", "omitClaudeMd", "background")
+
+
+def check_agents(r: Report) -> None:
+    """Subagent files can be edited by hand: they must still only read and search (the built-in browser has its own list)."""
+    agents = sorted((ROOT / ".claude" / "agents").glob("*.md")) if (ROOT / ".claude" / "agents").exists() else []
+    if not agents:
+        return
+    r.section("Subagents")
+    problems = 0
+    for path in agents:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        header = text.split("\n---\n", 1)[0] if text.startswith("---\n") else ""
+        keys = {line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in header.splitlines()[1:]
+                if ":" in line and not line[0].isspace() and not line.startswith("-")}
+        tools = {x.strip() for x in keys.get("tools", "").split(",") if x.strip()}
+        allowed = BROWSER_TOOLS if path.stem == "browser" else AGENT_TOOLS_ALLOWED
+        bad_tools = sorted(tools - allowed) if tools else ["(no tools line: it would inherit every tool)"]
+        extra = [k for k in AGENT_FORBIDDEN_KEYS if k in keys and not (path.stem == "browser" and k in ("mcpServers", "background"))]
+        if bad_tools or extra:
+            problems += 1
+            r.add("fail", "subagent %s: tools or settings that are not allowed (%s)" % (path.stem, ", ".join(bad_tools + extra)),
+                  "a subagent can only search and read: fix the file or remove it with scripts/gregario.sh agent remove")
+    if not problems:
+        r.add("ok", "%d subagent file(s), all read-only" % len(agents))
+
+
 def check_running(r: Report) -> None:
     r.section("Bot, routines and voice messages")
     if shutil.which("tmux"):
@@ -376,7 +409,7 @@ def main(argv=None) -> int:
     for check in (check_system, check_tools, check_claude):
         check(report)
     check_env(report, offline)
-    for check in (check_plugin_and_access, check_permissions, check_browser, check_running, check_dev):
+    for check in (check_plugin_and_access, check_permissions, check_browser, check_agents, check_running, check_dev):
         check(report)
     print("Gregario doctor")
     report.render(args.quiet)

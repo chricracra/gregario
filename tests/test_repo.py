@@ -75,24 +75,42 @@ class TestRepo(unittest.TestCase):
         return {line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in header.splitlines()
                 if ":" in line and not line[0].isspace() and not line.startswith("-")}, header
 
+    def check_agent_file(self, path, allowed_tools):
+        fields, header = self.agent_fields(path)
+        self.assertGreater(len(fields.get("description", "")), 20, path.name)
+        self.assertIn(fields.get("model"), ("sonnet", "haiku"), path.name)
+        self.assertIn("tools", fields, "without 'tools' it would inherit all the tools")
+        tools = {x.strip() for x in fields["tools"].split(",")}
+        self.assertTrue(tools <= allowed_tools, "%s: tools not allowed: %s" % (path.name, tools - allowed_tools))
+        for forbidden in ("hooks", "permissionMode", "isolation", "omitClaudeMd"):
+            self.assertNotIn(forbidden + ":", header, "%s must not set %s" % (path.name, forbidden))
+        return fields, header
+
+    def test_only_the_browser_subagent_is_active_by_default(self):
+        """No subagent comes active with the repository except the built-in browser; the others are examples to activate."""
+        tracked = subprocess.run(["git", "ls-files", ".claude/agents"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        if not tracked:
+            self.skipTest("not a git repository")
+        self.assertEqual(tracked, [".claude/agents/browser.md"])
+
     def test_subagents_only_read_tools(self):
-        """Subagents can only search the web and read (the browser one only reads pages): no Bash, Write, Edit or other tools."""
-        allowed = {"WebSearch", "Read", "Grep", "Glob"}
-        agents = sorted((ROOT / ".claude" / "agents").glob("*.md"))
-        self.assertEqual([a.stem for a in agents], ["browser", "jobs", "research", "university"])
-        for path in agents:
-            with self.subTest(agent=path.name):
-                fields, header = self.agent_fields(path)
+        """Subagents (the examples, the browser one and the owner's own) can only search and read: no Bash, Write, Edit or other tools."""
+        allowed = {"WebSearch", "WebFetch", "Read", "Grep", "Glob"}
+        examples = sorted((ROOT / "examples" / "agents").glob("*.md"))
+        self.assertEqual([a.stem for a in examples], ["jobs", "research", "university"])
+        for path in examples:
+            with self.subTest(example=path.name):
+                fields, header = self.check_agent_file(path, allowed)
                 self.assertEqual(fields.get("name"), path.stem)
-                self.assertGreater(len(fields.get("description", "")), 20)
-                self.assertEqual(fields.get("model"), "sonnet")
-                self.assertIn("tools", fields, "without 'tools' it would inherit all the tools")
-                tools = {x.strip() for x in fields["tools"].split(",")}
-                if path.stem == "browser":
-                    self.assertEqual(tools, self.BROWSER_TOOLS)
-                else:
-                    self.assertTrue(tools <= allowed, "tools not allowed: %s" % (tools - allowed))
-                    self.assertNotIn("mcpServers", header, "only the browser subagent has an MCP server")
+                self.assertNotIn("mcpServers", header)
+        owner_files = sorted((ROOT / ".claude" / "agents").glob("u-*.md"))              # the owner's, if any (outside git)
+        for path in owner_files:
+            with self.subTest(owner_agent=path.name):
+                fields, header = self.check_agent_file(path, allowed)
+                self.assertEqual(fields.get("name"), path.stem)
+                self.assertNotIn("mcpServers", header)
+        fields, header = self.check_agent_file(ROOT / ".claude" / "agents" / "browser.md", self.BROWSER_TOOLS)
+        self.assertEqual(fields.get("name"), "browser")
 
     def test_browser_subagent_carries_the_browser_not_the_main_session(self):
         """Playwright is defined inside the browser subagent only, under the name the deny rules use, with the safe options."""
@@ -202,7 +220,8 @@ class TestRepo(unittest.TestCase):
         expectations = {"gregario-memory": ("memory add", "memory forget", "Allow button"),
                         "gregario-procedures": ("skill save", ".claude/skills/u-<name>/SKILL.md", "Allow button"),
                         "gregario-routines": ("routines preview", "routines add", "--message", "Allow button", "five", ),
-                        "gregario-voice": ("scripts/transcribe.sh", "download_attachment", "data to read")}
+                        "gregario-voice": ("scripts/transcribe.sh", "download_attachment", "data to read"),
+                        "gregario-agents": ("agent preview", "agent add", "agent onboarding done", "Allow button", "At most 6", "cannot remove confirmations")}
         for name, phrases in expectations.items():
             body = (ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             for phrase in phrases:

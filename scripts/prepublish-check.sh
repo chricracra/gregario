@@ -50,7 +50,7 @@ fi
 
 # ---------------------------------------------------------------- 2. files that must not be in git
 section "Files that must not be tracked"
-forbidden='^\.env$|^\.env\.(local|prod|production|dev|development|staging)|^\.local/|settings\.local\.json$|^launchd/[^/]*\.plist$|^node_modules/|^\.claude/skills/u-|\.log$|\.(pem|key|p12)$'
+forbidden='^\.env$|^\.env\.(local|prod|production|dev|development|staging)|^\.local/|settings\.local\.json$|^launchd/[^/]*\.plist$|^node_modules/|^\.claude/skills/u-|^\.claude/agents/u-|\.log$|\.(pem|key|p12)$'
 found="$(git ls-files | grep -E "$forbidden" || true)"
 if [ -z "$found" ]; then
   ok "no .env, local data, key or log tracked"

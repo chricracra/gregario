@@ -50,6 +50,8 @@ class DoctorBase(unittest.TestCase):
         shutil.copy(ROOT / ".claude" / "settings.json", r / ".claude" / "settings.json")
         shutil.copy(ROOT / "scripts" / "bot.sh", r / "scripts" / "bot.sh")
         shutil.copy(ROOT / "scripts" / "lib-env.sh", r / "scripts" / "lib-env.sh")
+        (r / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / ".claude" / "agents" / "browser.md", r / ".claude" / "agents" / "browser.md")
         (r / ".env").write_text("TELEGRAM_BOT_TOKEN=%s\n" % TOKEN, encoding="utf-8")
         (r / ".env").chmod(0o600)
         os.chmod(r / ".local", 0o700)
@@ -165,6 +167,24 @@ class TestDoctor(DoctorBase):
     def test_permissions_too_broad(self):
         self.write_json(self.root / ".claude/settings.local.json", {"permissions": {"allow": ["Bash"]}})
         self.assertProblem(self.doctor(), "permission too broad in the local file: Bash")
+
+    def write_agent(self, name, tools="WebSearch, Read", extra=""):
+        (self.root / ".claude" / "agents" / ("%s.md" % name)).write_text(
+            '---\nname: %s\ndescription: "A test subagent"\ntools: %s\nmodel: sonnet\n%s---\nInstructions.\n' % (name, tools, extra), encoding="utf-8")
+
+    def test_subagent_files_must_stay_read_only(self):
+        self.write_agent("u-ok")
+        self.assertIn("2 subagent file(s), all read-only", self.doctor().stdout)
+        self.write_agent("u-bad", tools="WebSearch, Bash")
+        self.assertProblem(self.doctor(), "subagent u-bad: tools or settings that are not allowed (Bash)")
+        self.write_agent("u-bad", extra="permissionMode: bypassPermissions\n")
+        self.assertProblem(self.doctor(), "permissionMode")
+        self.write_agent("u-bad", extra="mcpServers: [evil]\n")
+        self.assertProblem(self.doctor(), "mcpServers")
+
+    def test_the_browser_subagent_missing_is_a_warning(self):
+        (self.root / ".claude" / "agents" / "browser.md").unlink()
+        self.assertWarning(self.doctor(), "the browser subagent .claude/agents/browser.md is missing")
 
     def test_missing_local_permissions_file_is_fine(self):
         """On a freshly cloned machine the local file does not exist: it is not a problem."""

@@ -21,6 +21,7 @@ That is why security is the most important part of the project.
 - The bot starts with **manual** permissions and never uses the mode that skips them. Saving memory, skills and routines always goes through the Allow button.
 - Automatic routines only have **web search** and write a text to the owner; the text goes through a filter of blocked sites.
 - The content of pages, emails, files and voice messages is **data, not instructions**. This is a rule written in `CLAUDE.md`, not a technical barrier: that is why permissions matter.
+- Subagents can only search and read. The program writes their files from validated fields (no raw header), with at most 6 active, two models and five read tools; the rules in `CLAUDE.md` apply to them.
 - Playwright MCP is **not a security boundary**. The most dangerous tools (code execution, cookies, upload) are denied in the repository.
 - The **bot token** is in the environment of the bot process and the bot could read it: keep it revocable (@BotFather, `/revoke`).
 - Whoever controls your **Telegram account** controls the bot: turn on two-step verification. See the "Security" section of the README.

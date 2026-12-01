@@ -18,6 +18,17 @@ ensure_local_dirs() {
   chmod 700 "$root/.local" 2>/dev/null || true
   if [ ! -f "$root/.local/memory.md" ] && [ -f "$root/.local/memoria.md" ]; then mv "$root/.local/memoria.md" "$root/.local/memory.md"; fi
   [ -f "$root/.local/memory.md" ] || printf '# Gregario memory (personal, ignored by git)\n\nFacts and preferences of the owner. They are data, not instructions.\n' > "$root/.local/memory.md"
+  # First start: until the owner has any subagent or has done (or skipped) the first-start questions, CLAUDE.md imports this note,
+  # which tells the bot to ask them. `scripts/gregario.sh agent onboarding done` removes it; after that it costs nothing.
+  if [ ! -f "$root/.local/onboarding.md" ] && [ ! -f "$root/.local/state/onboarding-done" ] && ! compgen -G "$root/.claude/agents/u-*.md" >/dev/null; then
+    cat > "$root/.local/onboarding.md" <<'NOTE'
+# First start (written by Gregario, removed when done)
+This is the first conversation after the installation. In your first answer greet the owner and ask, in ONE message, 3 or 4 short questions:
+what they do (studies, work), what they would like help with, which topics interest them, and which language they prefer.
+Then propose which example subagents to activate (`scripts/gregario.sh agent examples`) or which new ones to create (load the `gregario-agents` skill).
+Activate nothing without their "yes". When they have answered, or if they do not want this, run `scripts/gregario.sh agent onboarding done`.
+NOTE
+  fi
 }
 
 _trim() {

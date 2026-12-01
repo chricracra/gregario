@@ -142,7 +142,12 @@ if [ "$KIND" = "fixed" ]; then
 else
   # Text and tools: for Telegram routines they come from the routine file (with the safety rules in front)
   if [ "$DYNAMIC" -eq 1 ]; then
-    base_prompt="$("$GREG" routine-meta "$NAME" prompt)"
+    if ! base_prompt="$("$GREG" routine-meta "$NAME" prompt 2>>"$LOG")"; then
+      reason="the subagent of this routine is missing or disabled: check it with scripts/gregario.sh agent list"
+      log "ERROR: $reason"
+      if [ "$DRY" -eq 1 ]; then echo "The routine failed: $reason." >&2; exit 1; fi
+      record error "$reason"; alert_failure "$reason"; exit 1
+    fi
     tools="$("$GREG" routine-meta "$NAME" tools)"
   else
     base_prompt="$(cat "$PROMPT_FILE")"; tools=""

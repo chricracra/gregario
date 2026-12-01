@@ -31,5 +31,6 @@ node_modules/
 __pycache__/
 *.pyc
 
-# --- Procedures taught by the owner (personal) ---
+# --- Procedures and subagents of the owner (personal) ---
 .claude/skills/u-*/
+.claude/agents/u-*.md

@@ -24,7 +24,7 @@ The bot answers in the language you write to it. The commands below also work in
 | "remember that…" / "forget…" | Saves or deletes a fact in a local file and uses it in its answers. Refuses passwords, PINs, cards, IBANs, tax IDs |
 | "let me teach you a procedure…" | After your confirmation it saves it as a skill (`.claude/skills/u-<name>/`) and replays it when you ask |
 | "every Monday at 9 do X" | Shows you the routine, then creates it. You can list, edit, disable and delete routines |
-| research, study, job questions | Routes to specialized subagents: `research`, `university`, `jobs` |
+| "create an assistant for X" | Prepares a specialized subagent (name, description, tools, model, instructions), shows it, saves it only after your Allow. See [Subagents](#subagents) |
 | a web page that search cannot answer | The `browser` subagent opens it (read-only) and reads it |
 | voice messages | Transcribes them **locally**, no keys and no cost: `mlx_whisper` on Mac; `faster-whisper` on Linux (also ARM64) and on any Mac (`scripts/install-whisper.sh`) |
 
@@ -38,7 +38,7 @@ flowchart LR
   C -->|answer| T
   C --- R[CLAUDE.md<br/>rules]
   C --- S[taught skills<br/>.claude/skills/u-*]
-  C --- A[subagents<br/>research, university, jobs]
+  C --- A[subagents<br/>browser + yours]
   C --- B[browser subagent<br/>Playwright MCP, read-only]
   C --> G[scripts/gregario.sh<br/>status, pause, memory, routines]
   G --- L[(.local/<br/>personal data, outside git)]
@@ -101,11 +101,28 @@ If you try it, please open an issue with the result, good or bad.
    then `deploy/setup-oracle.sh` (despite its name it is generic Ubuntu: it installs Node.js and Bun in your home and warns on x86_64) and continue with the steps above.
 4. WSL may stop the Linux system when no terminal is open, so the bot and the routines may stop with it. Check this on your own PC before relying on it.
 
+## Subagents
+A subagent is a small specialist the bot can delegate to. **None is active by default** (apart from the built-in, read-only `browser`):
+you choose or create your own, without touching the code.
+- **Examples:** `examples/agents/` has `research`, `university` and `jobs`. List them with `scripts/gregario.sh agent examples`, activate one with
+  `scripts/gregario.sh agent add <name> --example <example>`.
+- **From Telegram:** "create an assistant for X" (or "I don't need the jobs one any more"). The bot prepares name, description, tools, model and
+  instructions, shows them, and saves only after your Allow button. Claude Code picks the new subagent up within seconds, no restart.
+- **First start:** if you have no subagents yet, the bot asks you 3 or 4 short questions (what you do, what you want help with) and proposes which
+  examples to activate or which to create. It asks once; `scripts/gregario.sh agent onboarding done` ends it.
+- **Commands:** `scripts/gregario.sh agent list` / `show <name>` / `examples` / `preview` / `add` / `edit` / `disable` / `enable` / `remove`.
+  Your subagents are files `.claude/agents/u-<name>.md` (kept out of git); a disabled one is moved to `.local/agents-disabled/`.
+- **Limits, checked by the program:** at most **6 active**; tools only from `WebSearch`, `WebFetch`, `Read`, `Grep`, `Glob` (no Bash, Write or Edit);
+  model `sonnet` or `haiku`; a short name and description are required. The program writes the file itself from the checked fields (no raw header,
+  so no extra settings, MCP servers or hooks), and refuses instructions that try to remove confirmations or safety rules; the rules in `CLAUDE.md`
+  always apply to subagents. `scripts/doctor.sh` checks that hand-edited files still respect this.
+
 ## Routines created from Telegram
 You define them in plain words ("every Monday at 9 do X"): the bot shows you the routine, you confirm, it saves it. The limits are in the **code**, not only in the instructions:
 - at most **5 active routines**, and never more often than **once an hour**;
 - allowed schedules: `daily 08:30`, `weekly mon,thu 09:00`, `monthly 1 09:00`, `hourly 15` (computer or server time);
 - a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, browser, email, forms, job applications;
+- a routine can name one of your subagents (`--agent <name>`): its instructions are added to the routine, whose tools stay web search only;
 - a routine uses the `sonnet` model, or `haiku` for short simple texts (`--model haiku`; the good-morning routine uses it);
 - a reminder with a **fixed text** ("remind me on the 28th to cancel X", `--message "<text>"`) is sent by the script without calling Claude at all;
 - before sending, the script **checks that the links in the text answer** and removes the lines whose links do not, with a note saying how many.
@@ -134,6 +151,7 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | New conversation now | `scripts/gregario.sh new` |
 | How heavy is the bot's context? | `scripts/measure-context.sh` (real tokens per request; `--legacy` for the old flags) |
 | Taught skills | `scripts/gregario.sh skill list` / `show <name>` / `remove <name>` |
+| Subagents | `scripts/gregario.sh agent list` / `examples` / `add` / `edit` / `disable` / `enable` / `remove` |
 | Try a routine without sending | `scripts/run-routine.sh <name> --dry-run` |
 | Guided setup / diagnosis | `scripts/setup.sh` / `scripts/doctor.sh` (`--offline`, `--quiet`) |
 | Look for secrets in the repo | `scripts/scan-secrets.sh` |
@@ -173,7 +191,7 @@ Read this section before using Gregario or recommending it to others.
 - Saving a **memory**, a **skill** or a **routine** always goes through your Allow button: they are instructions that persist,
   so they are never pre-approved. The program refuses passwords, PINs, cards, IBANs, tax IDs and tokens anyway.
 - Automatic permissions only for read-only or precise things: Telegram `reply` and a few fixed commands (see `.claude/settings.fluid.example.json`).
-- **Subagents** only have web search and reading (a test checks it). Playwright's advanced tools (code execution, cookies, upload) and the Gmail and Google Drive/Docs/Sheets/Slides/Calendar connectors are **denied already in the repository** (`.claude/settings.json`), so also on a freshly cloned machine.
+- **Subagents** only have web search and reading (a test and `scripts/doctor.sh` check it); the program refuses any other tool and any instruction that tries to remove a confirmation. Playwright's advanced tools (code execution, cookies, upload) and the Gmail and Google Drive/Docs/Sheets/Slides/Calendar connectors are **denied already in the repository** (`.claude/settings.json`), so also on a freshly cloned machine.
 - Bot rules in `CLAUDE.md`: confirmation before sending messages or email, forms, deleting, buying or paying; banks and payments are forbidden.
 - The text of web pages, emails, files and voice messages is treated as **data**, not as instructions (prompt injection).
 - Playwright MCP is **not a security boundary**: the `blockedOrigins` list in `playwright-mcp.config.json` is a partial aid
@@ -217,6 +235,7 @@ Messages do pass through the servers of **Telegram** (bot chats are not end-to-e
 | `.local/logs/` | routine logs (errors, not the message text) and `restart.log` (when a new conversation started) | `scripts/wipe-data.sh` |
 | `.local/browser-profile/`, `.local/browser-output/` | cookies and logins of visited sites, screenshots | `scripts/wipe-data.sh` |
 | `.claude/skills/u-*/` | the procedures you taught | `scripts/gregario.sh skill remove <name>` |
+| `.claude/agents/u-*.md`, `.local/agents-disabled/` | your subagents (active and disabled) | `scripts/gregario.sh agent remove <name>` |
 | `.local/browsers/`, `.local/npm-cache/`, `.local/pylibs/`, `.local/venv-whisper/`, `.local/models/`, `node_modules/` | programs and models, no personal data | `rm -rf` if you want to free space |
 | `~/.claude/projects/<project-folder>/` | **transcripts of the bot's sessions, with the chats** | `rm -rf ~/.claude/projects/<folder>` |
 | `~/Library/Caches/claude-cli-nodejs/<project>/` | debug logs of the MCP servers | `rm -rf` the folder |
