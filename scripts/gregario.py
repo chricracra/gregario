@@ -234,7 +234,13 @@ def status_lines() -> list:
             lines.append("• %s %s: %s" % (fmt(dt.datetime.fromisoformat(record["ts"])), record["routine"],
                                           record.get("reason") or "error"))
 
+    activity = load_activity()
     lines.append("")
+    if activity["ts"] is None:
+        lines.append("Chat: no activity recorded yet.")
+    else:
+        lines.append("Chat: last activity %s. A new conversation starts after %d min of silence and at %02d:00 (/new does it now)."
+                     % (ago(activity["ts"]), IDLE_RESET_MINUTES, NIGHT_RESET_HOUR))
     lines.append(extra_counts_line())
     return lines
 
@@ -1106,6 +1112,135 @@ def cmd_routine_meta(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- conversation reset (/new, silence, night)
+# The bot's conversation grows with every message and every step re-reads all of it: a fresh conversation costs less.
+# Resetting = restarting the bot's tmux session (scripts/restart-bot.sh). Memory, skills, routines and subagents are files: they stay.
+# Hooks of the bot's own session (Stop and UserPromptSubmit, passed only through the bot's flags) tell us when it is busy and when it was last used.
+
+IDLE_RESET_MINUTES = 30
+NIGHT_RESET_HOUR = 4
+NIGHT_RESET_GRACE = dt.timedelta(hours=3)      # a missed 04:00 (the Mac was asleep) is made up until 07:00
+NIGHT_MIN_IDLE = dt.timedelta(minutes=2)       # never in the middle of a conversation, not even at night
+RESET_MIN_GAP = 120                            # seconds: a second reset inside this window is ignored, so a re-delivered /new cannot loop
+BUSY_STALE = dt.timedelta(hours=6)             # a turn "in progress" for this long means a lost Stop event
+RESETS_PER_DAY_MAX = 24
+BOT_SESSION = "gregario"
+
+
+def activity_path() -> Path:
+    return state_dir() / "bot-activity.json"
+
+
+def load_activity() -> dict:
+    try:
+        data = json.loads(activity_path().read_text(encoding="utf-8"))
+        return {"ts": dt.datetime.fromisoformat(data["ts"]), "busy": bool(data.get("busy")), "dirty": bool(data.get("dirty"))}
+    except (OSError, ValueError, KeyError):
+        return {"ts": None, "busy": False, "dirty": False}
+
+
+def save_activity(ts, busy: bool, dirty: bool) -> None:
+    atomic_write(activity_path(), json.dumps({"ts": ts.isoformat(timespec="seconds"), "busy": busy, "dirty": dirty}))
+
+
+def cmd_activity(args) -> int:
+    """Called by the hooks of the bot's session. Anything else (for example a measurement run) is ignored."""
+    if args.action == "reset":
+        save_activity(now(), False, False)
+        return 0
+    if os.environ.get("GREGARIO_BOT") != "1":
+        return 0
+    with locked("activity"):
+        save_activity(now(), args.action == "prompt", True)
+    return 0
+
+
+def reset_log_path() -> Path:
+    path = root() / ".local" / "logs"
+    path.mkdir(parents=True, exist_ok=True)
+    return path / "restart.log"
+
+
+def last_reset():
+    path = state_dir() / "last-reset"
+    try:
+        return dt.datetime.fromisoformat(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def bot_running() -> bool:
+    forced = os.environ.get("GREGARIO_BOT_RUNNING")             # for tests
+    if forced is not None:
+        return forced == "1"
+    import subprocess
+    try:
+        return subprocess.run(["tmux", "has-session", "-t", BOT_SESSION], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def resets_today(moment) -> int:
+    path = state_dir() / "reset-count.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data["count"] if data["day"] == moment.date().isoformat() else 0
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def restart_bot(delay: int, reason: str) -> str:
+    """Starts the detached restart. Returns "started", "recent" (done a moment ago) or "not-running"."""
+    moment = now()
+    previous = last_reset()
+    if previous and (moment - previous).total_seconds() < RESET_MIN_GAP:
+        return "recent"
+    if not bot_running():
+        return "not-running"
+    if resets_today(moment) >= RESETS_PER_DAY_MAX:
+        return "recent"
+    atomic_write(state_dir() / "last-reset", moment.isoformat(timespec="seconds"))         # before starting: a loop is impossible
+    atomic_write(state_dir() / "reset-count.json", json.dumps({"day": moment.date().isoformat(), "count": resets_today(moment) + 1}))
+    save_activity(moment, False, False)
+    with reset_log_path().open("a", encoding="utf-8") as log:
+        log.write("%s new conversation: %s\n" % (moment.isoformat(timespec="seconds"), sanitize(reason)))
+    import subprocess
+    helper = os.environ.get("GREGARIO_RESTART_CMD") or str(root() / "scripts" / "restart-bot.sh")
+    subprocess.Popen([helper, str(int(delay))], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)               # own session: it survives the end of the bot's session
+    return "started"
+
+
+def cmd_new(_args) -> int:
+    outcome = restart_bot(20, "/new")
+    if outcome == "started":
+        print("Starting a new conversation in a few seconds. Memory, skills, routines and subagents stay; only the history of this chat is lost.")
+    elif outcome == "recent":
+        print("A new conversation was started a moment ago.")
+    else:
+        print("The bot is not running in tmux (scripts/start.sh), so I cannot start a new conversation.")
+    return 0
+
+
+def auto_reset_reason(moment):
+    """Why the conversation should be reset now, or None. Never while the bot is busy or when nothing was said since the last reset."""
+    activity = load_activity()
+    if not activity["dirty"] or activity["ts"] is None:
+        return None
+    if activity["busy"] and moment - activity["ts"] < BUSY_STALE:
+        return None
+    previous = last_reset()
+    if previous and (moment - previous).total_seconds() < RESET_MIN_GAP:
+        return None
+    idle = moment - activity["ts"]
+    if idle >= dt.timedelta(minutes=IDLE_RESET_MINUTES):
+        return "silence for %d minutes" % (idle.total_seconds() // 60)
+    night = moment.replace(hour=NIGHT_RESET_HOUR, minute=0, second=0, microsecond=0)
+    if night <= moment < night + NIGHT_RESET_GRACE and (previous is None or previous < night) and idle >= NIGHT_MIN_IDLE:
+        return "nightly reset"
+    return None
+
+
 # ---------------------------------------------------------------- scheduler (one check every 5 minutes)
 
 def is_due(routine: dict, moment: dt.datetime):
@@ -1162,6 +1297,9 @@ def cmd_tick(_args) -> int:
             continue
         print("%s: starting (scheduled for %s)" % (routine["id"], fmt(due)))
         print("%s: %s" % (routine["id"], run_routine_process(routine["id"])))
+    reason = auto_reset_reason(moment)
+    if reason and bot_running():
+        print("bot: new conversation (%s): %s" % (reason, restart_bot(0, reason)))
     return 0
 
 
@@ -1208,6 +1346,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("field", choices=["prompt", "tools", "model", "kind", "message"])
     p.set_defaults(func=cmd_routine_meta)
     sub.add_parser("filter-output", help="(internal) removes lines with blocked sites").set_defaults(func=cmd_filter_output)
+    sub.add_parser("new", help="starts a new conversation of the bot (forgets the chat history, keeps memory)").set_defaults(func=cmd_new)
+    p = sub.add_parser("activity", help="(internal) used by the bot's hooks")
+    p.add_argument("action", choices=["prompt", "stop", "reset"])
+    p.set_defaults(func=cmd_activity)
     p = sub.add_parser("check-links", help="(internal) removes lines whose links do not answer")
     p.add_argument("--language", default="")
     p.set_defaults(func=cmd_check_links)

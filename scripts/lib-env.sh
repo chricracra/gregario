@@ -70,7 +70,14 @@ build_bot_flags() {
   [[ "$sources" =~ ^(all|(user|project|local)(,(user|project|local))*)$ ]] || { echo "Invalid GREGARIO_SETTINGS_SOURCES: $sources (project,local or all)" >&2; return 1; }
   BOT_FLAGS=(--permission-mode manual --effort "$effort" --model "$model" --disallowedTools "$BOT_DISALLOWED_TOOLS")
   export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+  # Hooks of the bot's own session (not of the project, so they never fire in your other sessions): they record when the bot is
+  # busy and when it was last used, so the scheduler can start a fresh conversation after 30 minutes of silence and at night.
+  # shellcheck disable=SC2016  # intended: ${CLAUDE_PROJECT_DIR} is expanded by Claude Code when it runs the hook
+  local hooks='"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"${CLAUDE_PROJECT_DIR}/scripts/gregario.sh","args":["activity","prompt"],"timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"${CLAUDE_PROJECT_DIR}/scripts/gregario.sh","args":["activity","stop"],"timeout":10}]}]}'
+  local settings="{$hooks}"
   if [ "$sources" != "all" ]; then
-    BOT_FLAGS+=(--setting-sources "$sources" --settings '{"disableBundledSkills":true}')
+    BOT_FLAGS+=(--setting-sources "$sources")
+    settings="{\"disableBundledSkills\":true,$hooks}"
   fi
+  BOT_FLAGS+=(--settings "$settings")
 }

@@ -14,18 +14,19 @@ It runs on macOS and Linux. On Windows only through WSL2, and that is **not veri
 > read [Responsible use and terms](#responsible-use-and-terms).
 
 ## What it can do
-The bot answers in the language you write to it. The commands below also work in Italian (`/stato`, `/pausa`, `/riprendi`).
+The bot answers in the language you write to it. The commands below also work in Italian (`/stato`, `/pausa`, `/riprendi`, `/nuovo`).
 
 | You write to the bot | What happens |
 |---|---|
 | `/status` | Shows what it is doing, the latest routine runs with their result, the next one, recent errors |
 | `/pause` and `/resume` | Suspends and re-enables **all** routines (the bot keeps answering) |
+| `/new` | Starts a fresh conversation: the chat history is forgotten, memory, skills, routines and subagents stay. It also happens by itself after 30 minutes of silence and every night at 04:00 |
 | "remember that…" / "forget…" | Saves or deletes a fact in a local file and uses it in its answers. Refuses passwords, PINs, cards, IBANs, tax IDs |
 | "let me teach you a procedure…" | After your confirmation it saves it as a skill (`.claude/skills/u-<name>/`) and replays it when you ask |
 | "every Monday at 9 do X" | Shows you the routine, then creates it. You can list, edit, disable and delete routines |
 | research, study, job questions | Routes to specialized subagents: `research`, `university`, `jobs` |
+| a web page that search cannot answer | The `browser` subagent opens it (read-only) and reads it |
 | voice messages | Transcribes them **locally**, no keys and no cost: `mlx_whisper` on Mac; `faster-whisper` on Linux (also ARM64) and on any Mac (`scripts/install-whisper.sh`) |
-| a web page | Opens it with the browser (Playwright), respecting `robots.txt` |
 
 If a routine fails, it writes to you on Telegram **the reason** (login expired, usage limit, timeout, network), at most once every 6 hours.
 
@@ -38,7 +39,7 @@ flowchart LR
   C --- R[CLAUDE.md<br/>rules]
   C --- S[taught skills<br/>.claude/skills/u-*]
   C --- A[subagents<br/>research, university, jobs]
-  C --- B[Playwright MCP<br/>browser]
+  C --- B[browser subagent<br/>Playwright MCP, read-only]
   C --> G[scripts/gregario.sh<br/>status, pause, memory, routines]
   G --- L[(.local/<br/>personal data, outside git)]
   K[launchd or cron<br/>every 5 minutes] --> D[scheduler<br/>gregario.py tick]
@@ -54,7 +55,9 @@ flowchart LR
 - **Chat:** the official plugin `telegram@claude-plugins-official`. It answers only the accounts in the allowlist (yours).
 - **Routines:** they are **just data files** in `.local/routines/`. A single check every 5 minutes (`scripts/scheduler.sh`) starts them:
   the bot never touches launchd or cron. During a routine `claude -p` can only use web search and writes a text; the script sends it.
-- **Browser:** Playwright MCP, version pinned in `package-lock.json`, with the advanced and dangerous tools removed.
+  The same check starts a fresh conversation of the bot after 30 minutes of silence and at night (see [Speed and consumption](#speed-and-consumption)).
+- **Browser:** Playwright MCP, version pinned in `package-lock.json`, with the advanced and dangerous tools removed. It lives in the `browser`
+  subagent (`.claude/agents/browser.md`), so the main conversation does not carry it.
 - **Core:** `scripts/gregario.py` (Python, standard library only) manages status, pause, memory, skills and routines; it is used through `scripts/gregario.sh`.
 
 ## Requirements
@@ -79,7 +82,7 @@ scripts/bot.sh                    # first start in the foreground: accept the fo
 ```
 In the Claude Code terminal: write to the bot on Telegram, it answers with a code, then
 `/telegram:access pair <code>` and `/telegram:access policy allowlist`. From then on use `scripts/start.sh` (tmux).
-Check the token with `scripts/check-telegram.sh`. For the command menu on Telegram: `scripts/set-telegram-commands.sh`.
+Check the token with `scripts/check-telegram.sh`. For the command menu on Telegram (status, pause, resume, new): `scripts/set-telegram-commands.sh`.
 
 **Automatic routines** (needed for the 8 o'clock routine and for the ones created from Telegram):
 ```bash
@@ -103,6 +106,11 @@ You define them in plain words ("every Monday at 9 do X"): the bot shows you the
 - at most **5 active routines**, and never more often than **once an hour**;
 - allowed schedules: `daily 08:30`, `weekly mon,thu 09:00`, `monthly 1 09:00`, `hourly 15` (computer or server time);
 - a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, browser, email, forms, job applications;
+- a routine uses the `sonnet` model, or `haiku` for short simple texts (`--model haiku`; the good-morning routine uses it);
+- a reminder with a **fixed text** ("remind me on the 28th to cancel X", `--message "<text>"`) is sent by the script without calling Claude at all;
+- before sending, the script **checks that the links in the text answer** and removes the lines whose links do not, with a note saying how many.
+  It makes one `HEAD` request per link from your computer (a small `GET` if a site refuses `HEAD`), reads no page content, asks for at most 15 links,
+  and never requests private, loopback or link-local addresses (also checked on redirects). If no link can be verified at all (no connection), the text is sent as it is, with a note;
 - the text of the results goes through a filter that removes the sites in `config/blocked-domains.txt` (LinkedIn, Indeed, Glassdoor, TikTok, Fiverr, Upwork, Facebook, Instagram);
 - if the Mac was asleep, a routine runs on wake-up if less than 3 hours have passed since its time; with `/pause` the skipped runs are **not** made up;
 - a new routine never runs for a time that has already passed.
@@ -122,7 +130,9 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Stop it | `scripts/stop.sh` |
 | Status, pause, resume | `scripts/gregario.sh status` / `pause` / `resume` |
 | Routines | `scripts/gregario.sh routines list` / `show <name>` / `add` / `edit` / `remove` / `enable` / `disable` |
-| Memory | `scripts/gregario.sh memory list` / `find <words>` / `add "<sentence>"` / `forget <id>` |
+| Memory (at most 50 entries and 5000 characters) | `scripts/gregario.sh memory list` / `find <words>` / `add "<sentence>"` / `forget <id>` |
+| New conversation now | `scripts/gregario.sh new` |
+| How heavy is the bot's context? | `scripts/measure-context.sh` (real tokens per request; `--legacy` for the old flags) |
 | Taught skills | `scripts/gregario.sh skill list` / `show <name>` / `remove <name>` |
 | Try a routine without sending | `scripts/run-routine.sh <name> --dry-run` |
 | Guided setup / diagnosis | `scripts/setup.sh` / `scripts/doctor.sh` (`--offline`, `--quiet`) |
@@ -203,8 +213,8 @@ Messages do pass through the servers of **Telegram** (bot chats are not end-to-e
 | `.local/transcripts/` | text of the voice messages you sent to the bot | `scripts/wipe-data.sh` |
 | `.local/memory.md` | your preferences ("remember that…") | `scripts/wipe-data.sh` or `memory forget` |
 | `.local/routines/` | routines created from Telegram (with their text) | `scripts/wipe-data.sh` or `routines remove` |
-| `.local/state/` | run log, pause, times already run | `scripts/wipe-data.sh` |
-| `.local/logs/` | routine logs (errors, not the message text) | `scripts/wipe-data.sh` |
+| `.local/state/` | run log, pause, times already run, when the bot was last used (only a time, not the messages) | `scripts/wipe-data.sh` |
+| `.local/logs/` | routine logs (errors, not the message text) and `restart.log` (when a new conversation started) | `scripts/wipe-data.sh` |
 | `.local/browser-profile/`, `.local/browser-output/` | cookies and logins of visited sites, screenshots | `scripts/wipe-data.sh` |
 | `.claude/skills/u-*/` | the procedures you taught | `scripts/gregario.sh skill remove <name>` |
 | `.local/browsers/`, `.local/npm-cache/`, `.local/pylibs/`, `.local/venv-whisper/`, `.local/models/`, `node_modules/` | programs and models, no personal data | `rm -rf` if you want to free space |
@@ -224,14 +234,28 @@ Messages do pass through the servers of **Telegram** (bot chats are not end-to-e
 Routines use `--no-session-persistence`: they leave no transcripts.
 
 ## Speed and consumption
-The bot is an **agent**, not a chat: for every message it takes 3 to 13 steps, and every step carries about 25,000 tokens of instructions
-and Claude Code tools (about 50,000 with the conversation). A normal Claude message costs 10-50 times less.
-Measurements taken on 2026-12-01 on a Mac:
-- A trivial question with no tools takes about 1.5 s at any effort level: the model is not the bottleneck.
-- Fewer tools in the context = fewer tokens: removing 57 advanced Playwright tools cut the context from 28,300 to 24,800 tokens.
-- Loading all tools upfront (`ENABLE_TOOL_SEARCH=false`) raises it to 44,000-48,000 tokens: worse. The extra `ToolSearch` round costs less.
-- The bot's default effort is `medium`. Change it with `GREGARIO_EFFORT` (and `GREGARIO_MODEL`, for example `haiku`) in `.env`.
-- A routine with web search takes about 20 seconds. The bot's session grows with the conversation: to start clean use `scripts/stop.sh && scripts/start.sh`.
+The bot is an **agent**, not a chat: for every message it takes 3 to 13 steps, and every step carries the whole context with it
+(Claude Code's own instructions and tools, `CLAUDE.md`, the memory, the conversation so far). Less context = fewer tokens on every step.
+What the project does about it, measured with `/context` in an interactive session with the same connectors (2026-12-01):
+
+| Step | Context |
+|---|---|
+| Before | 43,600 tokens |
+| The bot ignores the settings in your home folder (global plugins and skills, advisor), bundled skills off, no automatic memory | 36,300 |
+| 16 built-in tools a Telegram assistant does not need are removed (in-session schedulers, notifications, worktrees...) | 33,000 |
+| `CLAUDE.md` shortened (2.9k to 1.4k): instructions moved into skills loaded only when needed | 31,800 |
+| The browser moved into its own subagent | 31,800 |
+
+That is **27% less on every step**. Nothing was removed that the bot needs: connectors, the browser, subagents and memory are all there.
+Other savings are not in that number: a fresh conversation after 30 minutes of silence and every night (the history stops growing and being re-read),
+the good-morning routine on `haiku`, and reminders with a fixed text that no longer call Claude.
+- `scripts/measure-context.sh` measures the fixed cost per request with `claude -p` (median of valid runs; it discards runs where a connector was not connected).
+  It does not load the Telegram channel and has no conversation, so its numbers are lower than `/context` in the live bot and cannot be compared with them.
+- Settings (all optional, in `.env`): `GREGARIO_MODEL` (default `sonnet`), `GREGARIO_EFFORT` (default `medium`), `GREGARIO_SETTINGS_SOURCES`
+  (default `project,local`; `all` also reads the settings in your home folder).
+- Measured earlier on a Mac: a trivial question with no tools takes about 1.5 s at any effort level, and a routine with web search about 20 seconds.
+- Loading all tools upfront (`ENABLE_TOOL_SEARCH=false`) makes the context bigger, not smaller.
+- A new conversation also starts with `/new`; to do it by hand: `scripts/stop.sh && scripts/start.sh`.
 
 ## Rules about websites
 - The bot respects `robots.txt` and the sites' terms, and does not work around captchas or blocks (skill `.claude/skills/visit-site`).

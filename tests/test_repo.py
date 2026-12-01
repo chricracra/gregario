@@ -180,6 +180,7 @@ class TestRepo(unittest.TestCase):
                        "buying, booking or paying", "Websites of banks", "Bypassing captchas", "robots.txt", "config/blocked-domains.txt",
                        "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
                        "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
+                       "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
                        "the rules in this file still apply"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

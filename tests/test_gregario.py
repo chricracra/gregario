@@ -676,6 +676,121 @@ class TestLinkCheck(Base):
         self.assertEqual(QuietHandler.seen, [])
 
 
+class TestConversationReset(Base):
+    """/new, silence for 30 minutes and the nightly reset: the restart helper is replaced by a stub that records how it is called."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = self.root / "restart-calls.txt"
+        stub = self.root / "restart-stub.sh"
+        stub.write_text('#!/bin/sh\necho "$1" >> "%s"\n' % self.calls, encoding="utf-8")
+        stub.chmod(0o755)
+        os.environ.update(GREGARIO_RESTART_CMD=str(stub), GREGARIO_BOT="1", GREGARIO_BOT_RUNNING="1")
+
+    def tearDown(self):
+        for var in ("GREGARIO_RESTART_CMD", "GREGARIO_BOT", "GREGARIO_BOT_RUNNING"):
+            os.environ.pop(var, None)
+        super().tearDown()
+
+    def at(self, iso, *argv):
+        os.environ["GREGARIO_NOW"] = iso
+        return self.run_cmd(*(argv or ("tick",)))
+
+    def talk(self, start, end):
+        """The owner writes at `start` and the bot finishes answering at `end`."""
+        self.at(start, "activity", "prompt")
+        self.at(end, "activity", "stop")
+
+    def restarts(self, wait=False):
+        import time
+        for _ in range(30 if wait else 1):                      # the helper starts detached: give it a moment
+            if self.calls.exists():
+                break
+            time.sleep(0.1)
+        return self.calls.read_text(encoding="utf-8").split() if self.calls.exists() else []
+
+    def test_activity_is_ignored_outside_the_bot_session(self):
+        del os.environ["GREGARIO_BOT"]                           # for example a measurement run with the bot's flags
+        self.at("2026-12-01T10:00:00", "activity", "prompt")
+        self.assertFalse((self.root / ".local" / "state" / "bot-activity.json").exists())
+
+    def test_prompt_marks_busy_and_stop_frees_it(self):
+        self.at("2026-12-01T10:00:00", "activity", "prompt")
+        state = json.loads((self.root / ".local" / "state" / "bot-activity.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["busy"], state["dirty"]), (True, True))
+        self.at("2026-12-01T10:01:00", "activity", "stop")
+        state = json.loads((self.root / ".local" / "state" / "bot-activity.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["busy"], state["dirty"]), (False, True))
+
+    def test_new_starts_the_restart_after_a_delay_and_never_twice_in_a_row(self):
+        rc, out, _ = self.at("2026-12-01T10:00:00", "new")
+        self.assertEqual(rc, 0)
+        self.assertIn("Starting a new conversation", out)
+        self.assertEqual(self.restarts(wait=True), ["20"])       # waits 20 s so the reply can go out first
+        out = self.at("2026-12-01T10:01:00", "new")[1]            # a re-delivered /new
+        self.assertIn("a moment ago", out)
+        self.assertEqual(self.restarts(), ["20"])
+        out = self.at("2026-12-01T10:03:00", "new")[1]            # later it works again
+        self.assertIn("Starting a new conversation", out)
+
+    def test_new_when_the_bot_is_not_running(self):
+        os.environ["GREGARIO_BOT_RUNNING"] = "0"
+        out = self.at("2026-12-01T10:00:00", "new")[1]
+        self.assertIn("not running", out)
+        self.assertEqual(self.restarts(), [])
+
+    def test_reset_after_30_minutes_of_silence_only(self):
+        self.talk("2026-12-01T10:00:00", "2026-12-01T10:01:00")
+        self.at("2026-12-01T10:20:00")
+        self.assertEqual(self.restarts(), [])                     # 19 minutes: not yet
+        out = self.at("2026-12-01T10:32:00")[1]
+        self.assertIn("silence for 31 minutes", out)
+        self.assertEqual(self.restarts(wait=True), ["0"])
+        self.at("2026-12-01T10:37:00")
+        self.assertEqual(self.restarts(), ["0"])                  # nothing was said since: no second reset
+
+    def test_no_reset_while_the_bot_is_busy_until_the_event_is_considered_lost(self):
+        self.at("2026-12-01T10:00:00", "activity", "prompt")      # a turn that never ends (for example a permission waits for an answer)
+        self.at("2026-12-01T12:00:00")
+        self.assertEqual(self.restarts(), [])
+        self.at("2026-12-01T16:30:00")                            # more than 6 hours: the Stop event must have been lost
+        self.assertEqual(self.restarts(wait=True), ["0"])
+
+    def test_no_reset_when_nobody_wrote_since_the_last_one(self):
+        self.at("2026-12-01T11:00:00")
+        self.at("2026-12-01T12:00:00")
+        self.assertEqual(self.restarts(), [])
+
+    def test_no_reset_when_the_bot_is_not_running(self):
+        os.environ["GREGARIO_BOT_RUNNING"] = "0"
+        self.talk("2026-12-01T10:00:00", "2026-12-01T10:01:00")
+        self.at("2026-12-01T11:00:00")
+        self.assertEqual(self.restarts(), [])
+
+    def test_nightly_reset_once_and_not_in_the_middle_of_a_conversation(self):
+        self.talk("2026-12-02T03:30:00", "2026-12-02T04:09:00")
+        self.at("2026-12-02T04:10:00")
+        self.assertEqual(self.restarts(), [])                     # spoke one minute ago
+        out = self.at("2026-12-02T04:15:00")[1]
+        self.assertIn("nightly reset", out)
+        self.assertEqual(self.restarts(wait=True), ["0"])
+        self.talk("2026-12-02T04:30:00", "2026-12-02T04:31:00")  # someone writes again after the reset
+        self.at("2026-12-02T04:40:00")
+        self.assertEqual(self.restarts(), ["0"])                  # the nightly reset already happened today (and 30 minutes have not passed)
+
+    def test_a_missed_night_is_not_made_up_after_07(self):
+        self.talk("2026-12-02T06:30:00", "2026-12-02T06:55:00")
+        self.at("2026-12-02T07:10:00")
+        self.assertEqual(self.restarts(), [])                     # 15 minutes of silence and past the grace period
+
+    def test_status_shows_the_chat_line(self):
+        self.assertIn("Chat: no activity recorded yet", self.run_cmd("status")[1])
+        self.talk("2026-12-01T10:00:00", "2026-12-01T10:00:30")
+        out = self.at("2026-12-01T10:10:00", "status")[1]
+        self.assertIn("Chat: last activity 9 min ago", out)
+        self.assertIn("after 30 min of silence and at 04:00", out)
+
+
 class TestScheduler(Base):
     def setUp(self):
         super().setUp()

@@ -11,7 +11,7 @@ source "$ROOT/scripts/lib-env.sh"
 token="$(read_env_var TELEGRAM_BOT_TOKEN || true)"
 [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || { echo "TELEGRAM_BOT_TOKEN missing or invalid in .env" >&2; exit 1; }
 
-commands='[{"command":"status","description":"What it is doing, latest routines and errors"},{"command":"pause","description":"Suspend all routines"},{"command":"resume","description":"Re-enable the routines"}]'
+commands='[{"command":"status","description":"What it is doing, latest routines and errors"},{"command":"pause","description":"Suspend all routines"},{"command":"resume","description":"Re-enable the routines"},{"command":"new","description":"New conversation (forgets this chat, keeps memory)"}]'
 
 resp="$(printf 'url = "https://api.telegram.org/bot%s/setMyCommands"\n' "$token" \
   | curl -s --max-time 20 --config - --data-urlencode "commands=$commands" || true)"

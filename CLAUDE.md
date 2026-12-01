@@ -38,6 +38,7 @@ When the message is exactly one of these commands (ignore any `@botname` after t
 - `/status` (or `/stato`) → `scripts/gregario.sh status`
 - `/pause` (or `/pausa`) → `scripts/gregario.sh pause`
 - `/resume` (or `/riprendi`) → `scripts/gregario.sh resume`
+- `/new` (or `/nuovo`) → `scripts/gregario.sh new` (starts a fresh conversation after a few seconds: memory stays, the chat history is lost)
 
 ## Topics: load the skill first
 Before acting on one of these, load its skill with the Skill tool: it explains the exact commands and the confirmations.

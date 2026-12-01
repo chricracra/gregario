@@ -39,7 +39,13 @@ class TestBotFlags(unittest.TestCase):
         self.assertEqual(lines[lines.index("--effort") + 1], "medium")
         self.assertEqual(lines[lines.index("--model") + 1], "sonnet")
         self.assertEqual(lines[lines.index("--setting-sources") + 1], "project,local")
-        self.assertEqual(json.loads(lines[lines.index("--settings") + 1]), {"disableBundledSkills": True})
+        settings = json.loads(lines[lines.index("--settings") + 1])
+        self.assertTrue(settings["disableBundledSkills"])
+        self.assertEqual(set(settings["hooks"]), {"UserPromptSubmit", "Stop"})
+        for event, action in (("UserPromptSubmit", "prompt"), ("Stop", "stop")):
+            hook = settings["hooks"][event][0]["hooks"][0]
+            self.assertEqual(hook["command"], "${CLAUDE_PROJECT_DIR}/scripts/gregario.sh")
+            self.assertEqual(hook["args"], ["activity", action])
         self.assertIn("AUTOMEM=1", lines)                       # no automatic memory: it would bypass the Allow button
 
     def test_unneeded_tools_are_denied_but_the_useful_ones_stay(self):
@@ -69,7 +75,9 @@ class TestBotFlags(unittest.TestCase):
     def test_all_gives_back_the_old_behavior(self):
         _, lines, _ = self.flags("GREGARIO_SETTINGS_SOURCES=all\n")
         self.assertNotIn("--setting-sources", lines)
-        self.assertNotIn("--settings", lines)
+        settings = json.loads(lines[lines.index("--settings") + 1])
+        self.assertNotIn("disableBundledSkills", settings)           # the hooks stay: the reset needs them
+        self.assertIn("hooks", settings)
 
     def test_invalid_values_are_refused(self):
         for env_text, message in (("GREGARIO_EFFORT=enormous\n", "Invalid GREGARIO_EFFORT"), ("GREGARIO_MODEL=x; rm -rf /\n", "Invalid GREGARIO_MODEL"),

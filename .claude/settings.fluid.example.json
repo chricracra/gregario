@@ -22,6 +22,7 @@
       "mcp__playwright__browser_take_screenshot",
       "mcp__playwright__browser_close",
       "Bash(scripts/gregario.sh status)",
+      "Bash(scripts/gregario.sh new)",
       "Bash(scripts/gregario.sh pause)",
       "Bash(scripts/gregario.sh resume)",
       "Bash(scripts/gregario.sh memory list)",

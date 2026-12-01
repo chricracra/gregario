@@ -48,5 +48,7 @@ chmod 700 "$ROOT/.local" "$TELEGRAM_STATE_DIR"
 # (in the terminal or, for Bash/Write/Edit, also on Telegram). Never bypass, never "auto".
 # Effort, model and which settings are read: see build_bot_flags in scripts/lib-env.sh (GREGARIO_* variables in .env).
 build_bot_flags || exit 1
+export GREGARIO_BOT=1                                             # the hooks only count activity of this session
+"$ROOT/scripts/gregario.sh" activity reset >/dev/null 2>&1 || true   # a fresh start: nothing to reset until someone writes
 
 exec claude "${BOT_FLAGS[@]}" --channels plugin:telegram@claude-plugins-official
