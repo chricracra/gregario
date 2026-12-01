@@ -1516,6 +1516,102 @@ def cmd_agent(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- sites that disallow robots.txt: the owner's own exception
+# By default the bot respects robots.txt. The owner can make an exception for ONE exact site, written in .local/browser-sites.txt.
+# Only the owner adds a host: from a terminal (the bot's shell has none), retyping the host. The exception skips only the robots.txt
+# step: login, forms, captchas, the read-only tools, blocked sites and the Telegram confirmations all stay as they are.
+
+HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+def browser_sites_path() -> Path:
+    return local_dir() / "browser-sites.txt"
+
+
+def normalize_host(text: str):
+    """Accepts a host or a link; returns the lowercase host or None."""
+    text = (text or "").strip().lower()
+    if "://" in text:
+        try:
+            text = urllib.parse.urlsplit(text).hostname or ""
+        except ValueError:
+            return None
+    text = text.rstrip(".")
+    return text or None
+
+
+def host_problem(host):
+    """Why a host cannot be on the list, or None."""
+    if not host or not HOST_RE.match(host):
+        return "that is not a valid site name (example: www.example.org)"
+    try:
+        ipaddress.ip_address(host)
+        return "addresses of computers are not allowed"
+    except ValueError:
+        pass
+    if host == "localhost" or host.endswith((".local", ".localhost", ".internal")):
+        return "local names are not allowed"
+    if host_blocked(host):
+        return "this site is on the permanent block list (config/blocked-domains.txt) and cannot be allowed"
+    return None
+
+
+def allowed_hosts() -> list:
+    path = browser_sites_path()
+    if not path.exists():
+        return []
+    return [line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+
+
+def cmd_browser_sites(args) -> int:
+    action, target = args.action, args.host
+    hosts = allowed_hosts()
+    if action == "list":
+        if not hosts:
+            print("No exceptions: the bot respects robots.txt everywhere.")
+        for host in hosts:
+            print("• " + host)
+        return 0
+    host = normalize_host(target)
+    if action == "check":
+        allowed = bool(host) and host in hosts and host_problem(host) is None             # exact host only
+        if allowed:
+            with reset_log_path().with_name("browser-sites.log").open("a", encoding="utf-8") as log:
+                log.write("%s robots.txt exception used for %s\n" % (now().isoformat(timespec="seconds"), host))
+        print("yes" if allowed else "no")
+        return 0
+    if action == "remove":
+        if host not in hosts:
+            print("%s is not on the list." % (host or target), file=sys.stderr)
+            return 1
+        atomic_write(browser_sites_path(), "\n".join(h for h in hosts if h != host) + ("\n" if len(hosts) > 1 else ""))
+        print("Removed %s: robots.txt is respected there again." % host)
+        return 0
+    # add
+    problem = host_problem(host)
+    if problem:
+        print("Not added: %s." % problem, file=sys.stderr)
+        return 2
+    if host in hosts:
+        print("%s is already on the list." % host)
+        return 0
+    if not sys.stdin.isatty():
+        print("Not added: this has to be done by the owner, in a terminal (the bot cannot add sites). "
+              "Run scripts/gregario.sh browser-sites add %s there." % host, file=sys.stderr)
+        return 2
+    print("You are about to let Gregario's browser read %s even though its robots.txt asks programs not to." % host)
+    print("The site's own rules and your account's terms still apply to you, and the risk is yours.")
+    print("It only skips robots.txt: no login, no forms, no captcha tricks, and the bot still does not pretend to be a person.")
+    typed = input("Type the site name again to confirm: ").strip().lower()
+    if normalize_host(typed) != host:
+        print("Not added: the name did not match.", file=sys.stderr)
+        return 2
+    browser_sites_path().parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(browser_sites_path(), "\n".join(hosts + [host]) + "\n")
+    print("Added %s. Ask the bot to read the page." % host)
+    return 0
+
+
 # ---------------------------------------------------------------- scheduler (one check every 5 minutes)
 
 def is_due(routine: dict, moment: dt.datetime):
@@ -1635,6 +1731,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--example", default="", help="start from an example in examples/agents/")
     p.add_argument("--instructions-stdin", action="store_true")
     p.set_defaults(func=cmd_agent)
+    p = sub.add_parser("browser-sites", help="sites where the owner lets the browser skip robots.txt (list, check, add, remove)")
+    p.add_argument("action", choices=["list", "check", "add", "remove"])
+    p.add_argument("host", nargs="?", default="")
+    p.set_defaults(func=cmd_browser_sites)
     p = sub.add_parser("check-links", help="(internal) removes lines whose links do not answer")
     p.add_argument("--language", default="")
     p.set_defaults(func=cmd_check_links)

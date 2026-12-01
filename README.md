@@ -147,6 +147,7 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Stop it | `scripts/stop.sh` |
 | Status, pause, resume | `scripts/gregario.sh status` / `pause` / `resume` |
 | Routines | `scripts/gregario.sh routines list` / `show <name>` / `add` / `edit` / `remove` / `enable` / `disable` |
+| Sites where you let the browser skip `robots.txt` (terminal only) | `scripts/gregario.sh browser-sites list` / `add <site>` / `remove <site>` |
 | Memory (at most 50 entries and 5000 characters) | `scripts/gregario.sh memory list` / `find <words>` / `add "<sentence>"` / `forget <id>` |
 | New conversation now | `scripts/gregario.sh new` |
 | How heavy is the bot's context? | `scripts/measure-context.sh` (real tokens per request; `--legacy` for the old flags) |
@@ -228,6 +229,7 @@ Messages do pass through the servers of **Telegram** (bot chats are not end-to-e
 |---|---|---|
 | `.env` | bot token, optional chat id | `scripts/wipe-data.sh --with-env`, then `/revoke` from @BotFather |
 | `.local/telegram/` | allowlist (your Telegram ID), received files | `scripts/wipe-data.sh` |
+| `.local/browser-sites.txt` | your `robots.txt` exceptions (site names only) | `browser-sites remove <site>` or delete the file |
 | `.local/transcripts/` | text of the voice messages you sent to the bot | `scripts/wipe-data.sh` |
 | `.local/memory.md` | your preferences ("remember that…") | `scripts/wipe-data.sh` or `memory forget` |
 | `.local/routines/` | routines created from Telegram (with their text) | `scripts/wipe-data.sh` or `routines remove` |
@@ -280,6 +282,12 @@ the good-morning routine on `haiku`, and reminders with a fixed text that no lon
 - The bot respects `robots.txt` and the sites' terms, and does not work around captchas or blocks (skill `.claude/skills/visit-site`).
 - No automation on sites that forbid it (LinkedIn, Indeed, TikTok, Fiverr and the others in `config/blocked-domains.txt`), no sites with a login, no scraping.
 - It **never applies** for anything and sends nothing to anyone on your behalf.
+- **Your own exception for `robots.txt`.** If a site's `robots.txt` asks programs not to read it, the bot refuses. You can make an exception for one
+  exact site (not its subdomains, never a site on the block list, never an IP address): in a **terminal**, `scripts/gregario.sh browser-sites add <site>`
+  (you retype the name to confirm; the bot cannot do it, and every use is logged in `.local/logs/browser-sites.log`). Remove it with `browser-sites remove`.
+  The exception skips only the `robots.txt` step: the site's own terms and your account's rules still apply to you and the risk is yours; login, forms and
+  captchas stay forbidden, and the browser does **not** pretend to be a person (no spoofed identity, no anti-detection tricks). It applies when you ask the
+  bot in chat; routines cannot use the browser.
 - The flag `--disable-blink-features=AutomationControlled`, which Playwright MCP adds by default to hide automation,
   is turned off in `playwright-mcp.config.json`.
 

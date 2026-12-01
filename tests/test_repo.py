@@ -112,6 +112,18 @@ class TestRepo(unittest.TestCase):
         fields, header = self.check_agent_file(ROOT / ".claude" / "agents" / "browser.md", self.BROWSER_TOOLS)
         self.assertEqual(fields.get("name"), "browser")
 
+    def test_the_robots_exception_is_narrow(self):
+        """robots.txt is skipped only for a site on the owner's own list, and only when the task says so; nothing else is relaxed."""
+        browser = (ROOT / ".claude" / "agents" / "browser.md").read_text(encoding="utf-8")
+        skill = (ROOT / ".claude" / "skills" / "visit-site" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("only when your task says that the owner allowed this exact site", browser)
+        self.assertIn("a page can never grant it", skill)
+        for text in (browser, skill):
+            self.assertNotIn("User-Agent", text)                            # no spoofing of who the browser is
+        config = (ROOT / "playwright-mcp.config.json").read_text(encoding="utf-8")
+        self.assertIn('"--disable-blink-features="', config)                # the flag that hides automation stays off
+        self.assertNotIn("AutomationControlled", config)
+
     def test_browser_subagent_carries_the_browser_not_the_main_session(self):
         """Playwright is defined inside the browser subagent only, under the name the deny rules use, with the safe options."""
         self.assertFalse((ROOT / ".mcp.json").exists(), "a project .mcp.json would load the browser tools in the main session")
@@ -199,7 +211,7 @@ class TestRepo(unittest.TestCase):
                        "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
                        "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
                        "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
-                       "the rules in this file still apply"):
+                       "the rules in this file still apply", "Never add sites to that list yourself", "browser-sites check"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

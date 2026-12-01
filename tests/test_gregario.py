@@ -676,6 +676,89 @@ class TestLinkCheck(Base):
         self.assertEqual(QuietHandler.seen, [])
 
 
+class TestBrowserSites(Base):
+    """The owner's robots.txt exception: empty by default, exact host, added only from a terminal, never for blocked sites."""
+
+    def sites_file(self):
+        return self.root / ".local" / "browser-sites.txt"
+
+    def run_in_terminal(self, *argv, typed):
+        """Runs the script with a real (pseudo) terminal as stdin, the way the owner would, and answers the confirmation."""
+        import pty, subprocess, sys, select, time
+        master, slave = pty.openpty()
+        env = dict(os.environ, GREGARIO_ROOT=str(self.root))
+        proc = subprocess.Popen([sys.executable, str(SCRIPT), *argv], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True)
+        os.close(slave)
+        time.sleep(0.5)
+        try:
+            os.write(master, (typed + "\n").encode())
+        except OSError:                                          # a refused host exits before asking: nothing to answer
+            pass
+        out, err = proc.communicate(timeout=30)
+        os.close(master)
+        return proc.returncode, out, err
+
+    def test_empty_by_default_and_check_says_no(self):
+        self.assertIn("No exceptions", self.run_cmd("browser-sites", "list")[1])
+        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "no")
+        self.assertFalse(self.sites_file().exists())
+
+    def test_the_bot_cannot_add_a_site(self):
+        """Without a terminal (the bot's shell has none) adding is refused, whatever is typed."""
+        rc, _, err = self.run_cmd("browser-sites", "add", "unimap.unipi.it", stdin="unimap.unipi.it\n")
+        self.assertEqual(rc, 2)
+        self.assertIn("by the owner, in a terminal", err)
+        self.assertFalse(self.sites_file().exists())
+
+    def test_the_owner_adds_a_site_in_a_terminal_by_retyping_it(self):
+        rc, out, err = self.run_in_terminal("browser-sites", "add", "https://unimap.unipi.it/some/page?x=1", typed="unimap.unipi.it")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("the risk is yours", out)
+        self.assertIn("still does not pretend to be a person", out)
+        self.assertEqual(self.sites_file().read_text(encoding="utf-8"), "unimap.unipi.it\n")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "yes")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "https://unimap.unipi.it/other")[1].strip(), "yes")
+        self.assertIn("• unimap.unipi.it", self.run_cmd("browser-sites", "list")[1])
+        log = (self.root / ".local" / "logs" / "browser-sites.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("robots.txt exception used for unimap.unipi.it"), 2)             # every use is logged
+
+    def test_a_wrong_retyped_name_adds_nothing(self):
+        rc, _, err = self.run_in_terminal("browser-sites", "add", "unimap.unipi.it", typed="something-else.org")
+        self.assertEqual(rc, 2)
+        self.assertIn("did not match", err)
+        self.assertFalse(self.sites_file().exists())
+
+    def test_matching_is_the_exact_host(self):
+        self.sites_file().parent.mkdir(parents=True)
+        self.sites_file().write_text("# my exception\nunimap.unipi.it\n", encoding="utf-8")
+        for host, expected in (("unimap.unipi.it", "yes"), ("UNIMAP.UNIPI.IT", "yes"), ("www.unipi.it", "no"), ("unipi.it", "no"),
+                               ("evil-unimap.unipi.it", "no"), ("sub.unimap.unipi.it", "no"), ("unimap.unipi.it.evil.com", "no"), ("", "no")):
+            with self.subTest(host=host):
+                self.assertEqual(self.run_cmd("browser-sites", "check", host)[1].strip(), expected)
+
+    def test_blocked_and_unsafe_hosts_can_never_be_allowed(self):
+        for host, reason in (("www.linkedin.com", "permanent block list"), ("it.indeed.com", "permanent block list"), ("192.168.1.10", "addresses of computers"),
+                             ("localhost", "not a valid site name"), ("printer.local", "local names"), ("not a host", "not a valid site name")):
+            with self.subTest(host=host):
+                rc, _, err = self.run_in_terminal("browser-sites", "add", host, typed=host)
+                self.assertEqual(rc, 2)
+                self.assertIn(reason, err)
+        self.assertFalse(self.sites_file().exists())
+        self.sites_file().parent.mkdir(parents=True, exist_ok=True)
+        self.sites_file().write_text("www.linkedin.com\n", encoding="utf-8")                      # even written by hand, a blocked site stays blocked
+        self.assertEqual(self.run_cmd("browser-sites", "check", "www.linkedin.com")[1].strip(), "no")
+
+    def test_remove_tightens_and_works_anywhere(self):
+        self.sites_file().parent.mkdir(parents=True)
+        self.sites_file().write_text("unimap.unipi.it\nwww.example.org\n", encoding="utf-8")
+        rc, out, _ = self.run_cmd("browser-sites", "remove", "unimap.unipi.it")
+        self.assertEqual(rc, 0)
+        self.assertIn("respected there again", out)
+        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "no")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "www.example.org")[1].strip(), "yes")
+        self.assertEqual(self.run_cmd("browser-sites", "remove", "nope.example.org")[0], 1)
+
+
 class TestAgents(Base):
     INSTR = "You find public information on the web and summarize it briefly, with the sources. Never invent anything."
 
