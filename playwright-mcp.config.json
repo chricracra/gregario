@@ -1,7 +1,9 @@
 {
   "browser": {
     "launchOptions": {
-      "args": ["--disable-blink-features="]
+      "args": [
+        "--disable-blink-features="
+      ]
     }
   },
   "network": {
@@ -42,5 +44,9 @@
       "https://www.coinbase.com",
       "https://www.binance.com"
     ]
-  }
+  },
+  "snapshot": {
+    "mode": "none"
+  },
+  "imageResponses": "omit"
 }

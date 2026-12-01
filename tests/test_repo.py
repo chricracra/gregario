@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-JSON_FILES = [".claude/settings.json", ".claude/settings.fluid.example.json", ".mcp.json",
+JSON_FILES = [".claude/settings.json", ".claude/settings.fluid.example.json",
               "playwright-mcp.config.json", "package.json", "package-lock.json"]
 # The local file is not in the repo: we check it only if it exists, because if it is broken Claude Code ignores it silently.
 LOCAL_JSON = ".claude/settings.local.json"
@@ -65,23 +65,49 @@ class TestRepo(unittest.TestCase):
                     continue
                 self.assertIsNone(pattern.search(text), "possible personal data or secret")
 
+    BROWSER_TOOLS = {"mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_find_in_page",
+                     "mcp__playwright__browser_wait_for", "mcp__playwright__browser_close"}
+
+    def agent_fields(self, path):
+        text = path.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\n"), "the frontmatter is missing")
+        header = text.split("---\n")[1]
+        return {line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in header.splitlines()
+                if ":" in line and not line[0].isspace() and not line.startswith("-")}, header
+
     def test_subagents_only_read_tools(self):
-        """Subagents can only search the web and read: no Bash, Write, Edit or other tools."""
+        """Subagents can only search the web and read (the browser one only reads pages): no Bash, Write, Edit or other tools."""
         allowed = {"WebSearch", "Read", "Grep", "Glob"}
         agents = sorted((ROOT / ".claude" / "agents").glob("*.md"))
-        self.assertEqual([a.stem for a in agents], ["jobs", "research", "university"])
+        self.assertEqual([a.stem for a in agents], ["browser", "jobs", "research", "university"])
         for path in agents:
             with self.subTest(agent=path.name):
-                text = path.read_text(encoding="utf-8")
-                self.assertTrue(text.startswith("---\n"), "the frontmatter is missing")
-                header = text.split("---\n")[1]
-                fields = dict(line.split(":", 1) for line in header.strip().splitlines() if ":" in line)
-                fields = {k.strip(): v.strip() for k, v in fields.items()}
+                fields, header = self.agent_fields(path)
                 self.assertEqual(fields.get("name"), path.stem)
                 self.assertGreater(len(fields.get("description", "")), 20)
+                self.assertEqual(fields.get("model"), "sonnet")
                 self.assertIn("tools", fields, "without 'tools' it would inherit all the tools")
                 tools = {x.strip() for x in fields["tools"].split(",")}
-                self.assertTrue(tools <= allowed, "tools not allowed: %s" % (tools - allowed))
+                if path.stem == "browser":
+                    self.assertEqual(tools, self.BROWSER_TOOLS)
+                else:
+                    self.assertTrue(tools <= allowed, "tools not allowed: %s" % (tools - allowed))
+                    self.assertNotIn("mcpServers", header, "only the browser subagent has an MCP server")
+
+    def test_browser_subagent_carries_the_browser_not_the_main_session(self):
+        """Playwright is defined inside the browser subagent only, under the name the deny rules use, with the safe options."""
+        self.assertFalse((ROOT / ".mcp.json").exists(), "a project .mcp.json would load the browser tools in the main session")
+        fields, header = self.agent_fields(ROOT / ".claude" / "agents" / "browser.md")
+        self.assertIn("  - playwright:", header)                             # the name the deny rules in settings.json match
+        self.assertIn("cli.js", header)
+        self.assertIn("--headless", header)
+        self.assertIn("visit-site", header)                                  # the procedure is preloaded
+        self.assertNotIn("CLAUDE_PROJECT_DIR", header)                       # not expanded in an agent definition: relative paths
+        config = json.loads((ROOT / "playwright-mcp.config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["snapshot"]["mode"], "none")                 # answers do not carry the whole page
+        self.assertEqual(config["imageResponses"], "omit")
+        deny = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+        self.assertFalse(self.BROWSER_TOOLS & set(deny), "the browser subagent's tools must not be denied")
 
     def test_blocked_sites_list(self):
         domains = [r.strip() for r in (ROOT / "config" / "blocked-domains.txt").read_text(encoding="utf-8").splitlines()

@@ -97,7 +97,7 @@ Done. Next steps (see deploy/oracle-guide.md):
   1. Claude Code login (you):               claude
   2. .env file with the token (you):        nano .env     (then: chmod 600 .env)
   3. Telegram plugin:                       claude plugin install telegram@claude-plugins-official --scope project
-  4. first start in the foreground:         scripts/bot.sh   (approve the trust and MCP consent prompts)
+  4. first start in the foreground:         scripts/bot.sh   (approve the folder trust prompt)
   5. the 8 o'clock routine (time zone!):    deploy/install-cron.sh
   6. voice messages (optional, ~700 MB):    scripts/install-whisper.sh
 EOF

@@ -178,7 +178,7 @@ cat <<'EOF'
  1. First start in the foreground:   scripts/bot.sh
     Write to your bot on Telegram: it answers with a code. In the Claude Code terminal write
     /telegram:access pair <code>   and then   /telegram:access policy allowlist
-    Approve the folder trust and MCP server consent prompts (they can only be approved in the terminal).
+    Approve the folder trust prompt (it can only be approved in the terminal).
  2. Leave with /exit and keep the bot running in the background:   scripts/start.sh
  3. Automatic routines (optional):
       Mac:    scripts/install-launchd.sh install   and   scripts/install-launchd.sh install tick

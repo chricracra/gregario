@@ -72,8 +72,8 @@ To avoid redoing the pairing you can copy `.local/telegram/access.json` from the
 claude plugin install telegram@claude-plugins-official --scope project
 scripts/bot.sh
 ```
-The first time, the folder trust and the consent for the `playwright` MCP server appear: **they must be approved here, in the terminal**
-(Telegram does not forward them). If you did not copy the allowlist: pairing with `/telegram:access pair <code>` and `/telegram:access policy allowlist`.
+The first time, the folder trust prompt appears: **it must be approved here, in the terminal**
+(Telegram does not forward it). If you did not copy the allowlist: pairing with `/telegram:access pair <code>` and `/telegram:access policy allowlist`.
 Leave with `/exit`, then:
 ```bash
 scripts/start.sh              # starts in tmux

@@ -319,11 +319,10 @@ def check_browser(r: Report) -> None:
         r.add("ok", "Chromium downloaded in .local/browsers")
     else:
         r.add("warn", "Chromium not downloaded", "scripts/install-browser.sh")
-    local, _ = load_json(ROOT / ".claude" / "settings.local.json")
-    if "playwright" in (local or {}).get("enabledMcpjsonServers", []):
-        r.add("ok", "consent to the playwright MCP server already given")
+    if (ROOT / ".claude" / "agents" / "browser.md").exists():
+        r.add("ok", "the browser subagent is installed (the browser is loaded only when it is used)")
     else:
-        r.add("info", "at the first start the bot asks for consent to the playwright MCP server: it must be approved in the terminal (not from Telegram)")
+        r.add("warn", "the browser subagent .claude/agents/browser.md is missing: the bot cannot open pages", "restore it from the repository")
 
 
 def check_running(r: Report) -> None:

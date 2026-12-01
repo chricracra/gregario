@@ -75,7 +75,7 @@ scripts/install-browser.sh        # Playwright MCP + Chromium, all inside .local
 cp .env.example .env              # then open .env in an editor and paste the bot token (not in chat!)
 chmod 600 .env
 claude plugin install telegram@claude-plugins-official --scope project
-scripts/bot.sh                    # first start in the foreground: accept the trust and MCP consent prompts
+scripts/bot.sh                    # first start in the foreground: accept the folder trust prompt
 ```
 In the Claude Code terminal: write to the bot on Telegram, it answers with a code, then
 `/telegram:access pair <code>` and `/telegram:access policy allowlist`. From then on use `scripts/start.sh` (tmux).

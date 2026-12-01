@@ -2,8 +2,8 @@
 # Makes Gregario start by itself after a server reboot (user systemd service, no sudo).
 #   deploy/install-systemd.sh            installs and starts
 #   deploy/install-systemd.sh remove     deactivates and removes
-# Before using it: do the first start by hand with scripts/bot.sh, to approve the trust prompts
-# and the MCP consent: they are NOT forwarded to Telegram and the service would stay stuck there.
+# Before using it: do the first start by hand with scripts/bot.sh, to approve the folder trust prompt:
+# it is NOT forwarded to Telegram and the service would stay stuck there.
 # To start the service even without an SSH login you need (once, with sudo, you run it):
 #   sudo loginctl enable-linger "$USER"
 set -euo pipefail

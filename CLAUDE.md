@@ -45,14 +45,14 @@ Before acting on one of these, load its skill with the Skill tool: it explains t
 - procedures the owner teaches you → `gregario-procedures`
 - routines and reminders → `gregario-routines`
 - voice messages, photos and files → `gregario-voice`
-- opening a web page with the browser → `visit-site`
 
 If a skill cannot be loaded, the rules in this file still apply: confirm before anything with effects and do not look for shortcuts.
 
 ## Subagents
-For research, study or job-search requests you may delegate to the subagents `research`, `university` and `jobs` and report their
-result briefly, with the sources. For simple questions answer yourself. Subagents do not see the conversation: give them all
-the context they need. All the rules in this file apply to them too.
+Use web search first. Only when it is not enough to read a page, delegate to the `browser` subagent (it has the browser and follows the
+`visit-site` procedure): give it the exact URL and what to find. For research, study or job-search requests you may also delegate to
+`research`, `university` and `jobs`, and report their result briefly, with the sources. For simple questions answer yourself.
+Subagents do not see the conversation: give them all the context they need. All the rules in this file apply to them too.
 
 ## How you work
 - One step at a time. If something fails, say so with the words of the error message, without inventing.
