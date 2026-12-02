@@ -119,12 +119,13 @@ you choose or create your own, without touching the code.
 
 ## Routines created from Telegram
 You define them in plain words ("every Monday at 9 do X"): the bot shows you the routine, you confirm, it saves it. The limits are in the **code**, not only in the instructions:
-- at most **5 active routines**, and never more often than **once an hour**;
+- at most **5 active routines that use Claude** (web search, browser, "news for you"), plus up to **20 messages and reminders** (fixed texts and one-time reminders):
+  the script sends those without calling Claude, so they do not weigh on your subscription; and never more often than **once an hour**;
 - **news for you**: `--interests` makes a routine that, at most once a day (weekly by default), searches the web with what is in your memory and sends
   up to 3 items with links; it never sends a link it already sent, and with an empty memory it just asks you what you like. Only routines you create
   do this: the bot never writes to you on its own;
 - allowed schedules: `daily 08:30`, `weekly mon,thu 09:00`, `monthly 1 09:00`, `hourly 15`, and `once 2026-12-24 09:00` for a **one-time reminder** (computer or server time).
-  A one-time routine is deleted after it is sent (a pending one counts among the 5); if the computer was off or the routines were paused for more than 6 hours,
+  A one-time routine is deleted after it is sent (a pending reminder counts among the 20 messages and reminders; a one-time routine with a prompt counts among the 5 that use Claude); if the computer was off or the routines were paused for more than 6 hours,
   you get a "missed reminder" message instead. A failed fixed message is retried up to 3 times, a one-time AI routine only once;
 - a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, email, forms, job applications. It can also **read
   the pages of the sites you list** with the read-only browser (`--browser --sites <site>`, next point);
@@ -197,7 +198,8 @@ Read this section before using Gregario or recommending it to others.
   They can change: **read them yourself**, this README does not replace them. Telegram has its own
   [terms](https://telegram.org/tos) and [bot terms](https://telegram.org/tos/bot-developers) too.
 - **Keep routines light.** The limits of the Pro and Max plans are designed for normal, individual use. The code helps:
-  at most 5 active routines, never more than once an hour, web search only, effort `low`. Do not work around these limits.
+  at most 5 active routines that use Claude (messages and reminders, which do not call Claude, have their own limit of 20), never more than once an hour,
+  web search only, effort `low`. Do not work around these limits.
   Heavy, shared or commercial use needs an API key under the
   [Commercial Terms](https://www.anthropic.com/legal/commercial-terms); Gregario, as shipped, does **not** configure API keys.
 - **Automation: check it yourself.** As read on 2026-12-01, the Consumer Terms forbid accessing the services "through automated or non-human means,

@@ -24,7 +24,8 @@ A routine is a data file; the scheduler runs it by itself, without you, and the 
   The script sends the text as it is, Claude is not called: cheaper and exact. Same preview, same confirmation.
 - `--schedule` format: `daily 08:30` | `weekly mon 09:00` (days mon,tue,wed,thu,fri,sat,sun, also several days with a comma)
   | `monthly 1 09:00` (day from 1 to 28) | `hourly 15` (every hour at minute 15) | `once 2026-12-24 09:00` (one time only, within about a year).
-  Never more than once an hour, at most 5 active routines (a pending one-time reminder counts too).
+  Never more than once an hour; there can be at most 5 active routines that use Claude (AI search, browser, "news for you"; a one-time routine with a prompt counts)
+  and, separately, at most 20 messages and reminders (`--message`, one-time reminders included: the script sends them, Claude is not called).
 - **"News for you" routines** (the owner asks for suggestions based on their interests, "send me something interesting every week"): they need the
   memory to have entries (check with `scripts/gregario.sh memory list`; if it is empty, say so and offer to save a few interests first, memory skill).
   Create with `--interests` (and a schedule of at most once a day, weekly is the default to suggest), for example

@@ -416,6 +416,7 @@ class TestRoutine(Base):
         rc, _, err = self.add("sixth", "daily 09:00", "one too many")
         self.assertEqual(rc, 2)
         self.assertIn("maximum 5", err)
+        self.assertIn("use Claude", err)
         self.assertEqual(self.run_cmd("routines", "disable", "r0")[0], 0)
         self.assertEqual(self.add("sixth", "daily 09:00", "one too many")[0], 0)
         rc, _, err = self.run_cmd("routines", "enable", "r0")
@@ -531,9 +532,9 @@ class TestFixedMessageRoutine(Base):
         self.assertEqual(rc, 2)
         self.assertIn("not a fixed message", err)
 
-    def test_counts_as_an_active_routine_and_runs_from_the_scheduler(self):
+    def test_counts_among_the_messages_and_reminders_not_among_the_routines_that_call_claude(self):
         self.add_fixed()
-        self.assertIn("Routines created by you: 1 active out of 5", self.run_cmd("status")[1])
+        self.assertIn("Routines created by you: 0 active out of 5. Messages and reminders: 1 active out of 20.", self.run_cmd("status")[1])
 
 
 class QuietHandler(http.server.BaseHTTPRequestHandler):
@@ -820,6 +821,79 @@ class TestInterestsDigest(Base):
         self.assertNotEqual(n("https://example.org/a?id=1"), n("https://example.org/a?id=2"))
 
 
+class TestRoutineLimits(Base):
+    """Two limits: 5 active routines that call Claude, and 20 active messages and reminders (the script sends those, Claude is not called)."""
+
+    def ai(self, name, hour=8):
+        return self.run_cmd("routines", "add", name, "--schedule", "daily %02d:00" % hour, "--description", "An AI routine", stdin="Search the web.")
+
+    def light(self, name, schedule="monthly 1 09:00"):
+        return self.run_cmd("routines", "add", name, "--schedule", schedule, "--description", "A reminder text", "--message", "Hello there friend")
+
+    def test_five_that_call_claude_and_twenty_messages_at_the_same_time(self):
+        for i in range(5):
+            self.assertEqual(self.ai("ai-%d" % i, i + 1)[0], 0)
+        for i in range(20):
+            self.assertEqual(self.light("msg-%02d" % i)[0], 0)
+        rc, _, err = self.ai("ai-six", 9)
+        self.assertEqual(rc, 2)
+        self.assertIn("already 5 active routines that use Claude (maximum 5)", err)
+        rc, _, err = self.light("msg-20")
+        self.assertEqual(rc, 2)
+        self.assertIn("already 20 active messages and reminders (maximum 20)", err)
+
+    def test_a_full_set_of_messages_does_not_block_a_routine_that_calls_claude(self):
+        for i in range(20):
+            self.light("msg-%02d" % i)
+        self.assertEqual(self.ai("ai-one")[0], 0)
+
+    def test_enabling_uses_the_limit_of_its_own_kind(self):
+        for i in range(5):
+            self.ai("ai-%d" % i, i + 1)
+        self.run_cmd("routines", "disable", "ai-0")
+        self.assertEqual(self.ai("ai-new", 9)[0], 0)                                        # takes the free place
+        rc, _, err = self.run_cmd("routines", "enable", "ai-0")
+        self.assertEqual(rc, 2)
+        self.assertIn("use Claude", err)
+        for i in range(20):
+            self.light("msg-%02d" % i)
+        self.run_cmd("routines", "disable", "msg-00")
+        self.assertEqual(self.light("msg-new")[0], 0)
+        rc, _, err = self.run_cmd("routines", "enable", "msg-00")
+        self.assertEqual(rc, 2)
+        self.assertIn("messages and reminders", err)
+
+    def test_the_saved_routines_have_a_maximum_too(self):
+        for i in range(5):
+            self.ai("ai-%d" % i, i + 1)
+        for i in range(5):
+            self.run_cmd("routines", "disable", "ai-%d" % i)
+        for i in range(5):
+            self.ai("ai-b%d" % i, i + 1)
+        for i in range(20):
+            self.light("msg-%02d" % i)
+        for i in range(5):
+            self.run_cmd("routines", "disable", "msg-%02d" % i)                             # 10 AI (5 off) + 20 messages (5 off) = 30 saved
+        rc, _, err = self.light("msg-more")
+        self.assertEqual(rc, 2)
+        self.assertIn("30 saved routines (maximum 30)", err)
+
+    def test_the_messages_show_each_kind_with_its_own_numbers(self):
+        self.ai("ai-one")
+        self.light("msg-a")
+        self.light("msg-b", "once 2026-12-24 09:00")
+        self.assertIn("Active: 1 of 5. Messages and reminders: 2 of 20.", self.run_cmd("routines", "list")[1])
+        self.assertIn("Routines created by you: 1 active out of 5. Messages and reminders: 2 active out of 20.", self.run_cmd("status")[1])
+        self.assertIn("Active messages and reminders: 2 of 20.", self.run_cmd("routines", "show", "msg-b")[1])
+        self.assertIn("Active routines that use Claude: 1 of 5.", self.run_cmd("routines", "show", "ai-one")[1])
+
+    def test_without_messages_the_numbers_stay_as_they_were(self):
+        self.ai("ai-one")
+        self.assertIn("Active: 1 of 5.", self.run_cmd("routines", "list")[1])
+        self.assertNotIn("Messages and reminders", self.run_cmd("routines", "list")[1])
+        self.assertNotIn("Messages and reminders", self.run_cmd("status")[1])
+
+
 class TestOnceReminder(Base):
     """One-time reminders ("once YYYY-MM-DD HH:MM"): sent once, deleted afterwards, a missed one is announced and deleted too."""
 
@@ -877,12 +951,22 @@ class TestOnceReminder(Base):
         self.assertIn("one time only, on 2026-12-03 at 15:00 [fixed message]", self.run_cmd("routines", "list")[1])
         self.assertIn("next 2026-12-03 15:00", self.run_cmd("status")[1])
 
-    def test_it_counts_in_the_five_active_routines(self):
+    def test_a_reminder_with_a_text_does_not_use_up_the_routines_that_call_claude(self):
         for i in range(5):
-            self.assertEqual(self.add("r%d" % i, "once 2026-12-0%d 15:00" % (i + 2))[0], 0)
-        rc, _, err = self.add("sixth", "once 2026-12-09 15:00")
+            self.assertEqual(self.run_cmd("routines", "add", "ai-%d" % i, "--schedule", "daily 0%d:00" % (i + 1), "--description", "An AI routine",
+                                          stdin="Search the web.")[0], 0)
+        for i in range(8):                                                                 # more than five reminders, with five AI routines already active
+            self.assertEqual(self.add("r%d" % i, "once 2026-12-%02d 15:00" % (i + 2))[0], 0)
+        rc, out, _ = self.run_cmd("routines", "list")
+        self.assertIn("Active: 5 of 5. Messages and reminders: 8 of 20.", out)
+
+    def test_a_one_time_routine_with_a_prompt_still_counts_among_the_five_that_call_claude(self):
+        for i in range(5):
+            self.run_cmd("routines", "add", "ai-%d" % i, "--schedule", "daily 0%d:00" % (i + 1), "--description", "An AI routine", stdin="Search the web.")
+        rc, _, err = self.run_cmd("routines", "add", "ai-once", "--schedule", "once 2026-12-03 15:00", "--description", "Look something up", stdin="Search the web.")
         self.assertEqual(rc, 2)
-        self.assertIn("maximum 5", err)
+        self.assertIn("use Claude", err)
+        self.assertEqual(self.add()[0], 0)                                                 # the same time as a plain reminder is fine
 
     def test_not_before_the_time_then_sent_once_and_deleted(self):
         self.add()

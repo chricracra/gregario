@@ -275,8 +275,9 @@ def extra_routine_lines() -> list:
             nxt = ", next %s" % fmt(upcoming) if upcoming else ", due now"
         lines.append("• %s - %s%s%s%s" % (r["id"], describe_schedule(parsed), flags, last_run_text(r["id"]), nxt))
     if lines:
-        active = sum(1 for r in load_routines() if r.get("enabled", True))
-        lines.append("Routines created by you: %d active out of %d." % (active, ROUTINES_MAX_ACTIVE))
+        heavy, light = active_counts(load_routines())
+        lines.append("Routines created by you: %d active out of %d." % (heavy, ROUTINES_MAX_ACTIVE)
+                     + (" Messages and reminders: %d active out of %d." % (light, ROUTINES_LIGHT_MAX_ACTIVE) if light else ""))
     return lines
 
 
@@ -538,8 +539,39 @@ def cmd_skill(args) -> int:
 # ---------------------------------------------------------------- routines created from Telegram
 
 ROUTINE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
-ROUTINES_MAX_ACTIVE = 5
-ROUTINES_MAX_TOTAL = 20
+ROUTINES_MAX_ACTIVE = 5                  # routines that call Claude: AI search, browser, "news for you" (an unattended run each time)
+ROUTINES_LIGHT_MAX_ACTIVE = 20           # fixed messages and reminders: the script sends them and Claude is never called, so they do not weigh on the subscription
+ROUTINES_MAX_TOTAL = 30                  # saved routines, active or not
+
+
+def is_light(r: dict) -> bool:
+    """A fixed message (also a one-time reminder with a text): no Claude call, so it has its own, wider limit."""
+    return r.get("kind") == "fixed"
+
+
+def active_counts(routines, skip=None) -> tuple:
+    """(enabled routines that use Claude, enabled messages and reminders); `skip` is a routine id left out of the count."""
+    heavy = light = 0
+    for x in routines:
+        if not x.get("enabled", True) or x["id"] == skip:
+            continue
+        if is_light(x):
+            light += 1
+        else:
+            heavy += 1
+    return heavy, light
+
+
+def limit_problem(r: dict, routines, skip=None):
+    """Why this routine cannot be active now, judged against the limit of ITS kind, or None."""
+    heavy, light = active_counts(routines, skip)
+    if is_light(r):
+        if light >= ROUTINES_LIGHT_MAX_ACTIVE:
+            return "Cannot: there are already %d active messages and reminders (maximum %d). Disable or delete one." % (light, ROUTINES_LIGHT_MAX_ACTIVE)
+    elif heavy >= ROUTINES_MAX_ACTIVE:
+        return ("Cannot: there are already %d active routines that use Claude (maximum %d). Disable or delete one "
+                "(fixed messages and reminders have their own, wider limit)." % (heavy, ROUTINES_MAX_ACTIVE))
+    return None
 ROUTINE_TOOLS_ALLOWED = ("WebSearch",)
 ROUTINE_MODELS_ALLOWED = ("sonnet", "haiku")      # haiku is cheaper and enough for short, simple texts
 ROUTINE_DEFAULT_MODEL = "sonnet"
@@ -1011,7 +1043,8 @@ def cmd_record_links(args) -> int:
 
 def routine_summary(r: dict, title: str) -> str:
     parsed = parse_schedule(r["schedule"])
-    active = sum(1 for x in load_routines() if x.get("enabled", True) and x["id"] != r["id"]) + (1 if r.get("enabled", True) else 0)
+    heavy, light = active_counts(load_routines(), skip=r["id"])
+    own = (light if is_light(r) else heavy) + (1 if r.get("enabled", True) else 0)
     lines = [title + ": " + r["id"], "When: " + describe_schedule(parsed), "What: " + r["description"],
              "Tools: " + (", ".join(r["tools"]) if r["tools"] else "none (it only writes a text)"),
              "Model: " + r.get("model", ROUTINE_DEFAULT_MODEL)]
@@ -1035,7 +1068,10 @@ def routine_summary(r: dict, title: str) -> str:
         lines.append("Next run: " + (fmt(upcoming) if upcoming else "due now"))
     else:
         lines.append("Status: disabled")
-    lines.append("Active routines: %d of %d." % (active, ROUTINES_MAX_ACTIVE))
+    if is_light(r):
+        lines.append("Active messages and reminders: %d of %d." % (own, ROUTINES_LIGHT_MAX_ACTIVE))
+    else:
+        lines.append("Active routines that use Claude: %d of %d." % (own, ROUTINES_MAX_ACTIVE))
     return "\n".join(lines)
 
 
@@ -1159,7 +1195,8 @@ def cmd_routines(args) -> int:
             print("• %s - %s%s%s - %s" % (r["id"], describe_schedule(parsed), " [fixed message]" if r.get("kind") == "fixed" else (" [browser: %s]" % ", ".join(r["sites"]) if r.get("browser") else ""),
                                           "" if r.get("enabled", True) else " (disabled)", r["description"]))
         if routines:
-            print("Active: %d of %d." % (sum(1 for r in routines if r.get("enabled", True)), ROUTINES_MAX_ACTIVE))
+            heavy, light = active_counts(routines)
+            print("Active: %d of %d." % (heavy, ROUTINES_MAX_ACTIVE) + (" Messages and reminders: %d of %d." % (light, ROUTINES_LIGHT_MAX_ACTIVE) if light else ""))
         return 0
 
     if action == "show":
@@ -1187,9 +1224,9 @@ def cmd_routines(args) -> int:
                 print("Routine %s deleted." % ident)
                 return 0
             if action == "enable":
-                active = sum(1 for r in routines if r.get("enabled", True) and r["id"] != ident)
-                if active >= ROUTINES_MAX_ACTIVE:
-                    print("Cannot: there are already %d active routines (maximum %d)." % (active, ROUTINES_MAX_ACTIVE), file=sys.stderr)
+                problem = limit_problem(existing, routines, skip=ident)
+                if problem:
+                    print(problem, file=sys.stderr)
                     return 2
                 existing["enabled"] = True
                 reset_marker(ident, parse_schedule(existing["schedule"]))
@@ -1252,9 +1289,9 @@ def cmd_routines(args) -> int:
             return 2
         enabled = existing.get("enabled", True) if existing else True
         if action in ("add", "preview"):
-            active = sum(1 for r in routines if r.get("enabled", True))
-            if active >= ROUTINES_MAX_ACTIVE:
-                print("Cannot: there are already %d active routines (maximum %d). Disable or delete a routine." % (active, ROUTINES_MAX_ACTIVE), file=sys.stderr)
+            problem = limit_problem(fields, routines)
+            if problem:
+                print(problem, file=sys.stderr)
                 return 2
             if len(routines) >= ROUTINES_MAX_TOTAL:
                 print("Cannot: there are already %d saved routines (maximum %d)." % (len(routines), ROUTINES_MAX_TOTAL), file=sys.stderr)
