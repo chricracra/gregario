@@ -1,7 +1,4 @@
 {
-  "enabledPlugins": {
-    "telegram@claude-plugins-official": true
-  },
   "permissions": {
     "allow": [
       "mcp__plugin_telegram_telegram__reply"
@@ -84,5 +81,8 @@
       "Bash(scripts/gregario.sh browser-sites add *)",
       "Bash(scripts/gregario.sh browser-session login *)"
     ]
+  },
+  "enabledPlugins": {
+    "telegram@claude-plugins-official": true
   }
 }

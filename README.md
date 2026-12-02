@@ -102,6 +102,11 @@ scripts/install-launchd.sh install tick     # every-5-minutes check of the routi
 ```
 On Linux: `deploy/install-cron.sh` installs both. Other commands: `run`, `status`, `uninstall` (launchd) and `remove` (cron).
 
+**Updating:** `git pull`, then write `/new` to the bot (it reads the rules in `CLAUDE.md` when a conversation starts) and run `scripts/doctor.sh`.
+Your data and your own permissions are not in files that git tracks (`.env`, `.local/`, `.claude/settings.local.json`), so a pull does not touch them.
+If git stops with "your local changes to `.claude/settings.json` would be overwritten", that file was rewritten by Claude Code when it installed the Telegram plugin
+in an older copy (it only moved a block). Look at what changed with `git diff .claude/settings.json`; if it is only that, `git restore .claude/settings.json && git pull` is safe.
+
 ### Windows (through WSL2, tried on one PC)
 Gregario does not run natively on Windows: its scripts need Bash and `tmux`, and the routines need cron or launchd.
 You can run the **Linux version inside WSL2** (Windows Subsystem for Linux). It was **tried by hand on one PC** (Windows 11 Pro, Intel x86_64, Ubuntu 26.04 in WSL2, 2026-12-02);

@@ -210,6 +210,16 @@ class TestRepo(unittest.TestCase):
         for rule in ("Edit(./CLAUDE.md)", "Edit(./.claude/**)", "Edit(./scripts/**)", "Edit(./routines/**)"):
             self.assertIn(rule, perms["ask"])
 
+    def test_settings_json_is_already_in_the_shape_claude_code_writes(self):
+        """`claude plugin install ... --scope project` (run by scripts/setup.sh) rewrites .claude/settings.json: it moves enabledPlugins to the end
+        and keeps the 2-space JSON format (seen on a real install, where `git pull` then stopped on a "local change"). If the file in the repo already
+        has that shape, installing the plugin changes nothing and updating with git keeps working."""
+        text = (ROOT / ".claude" / "settings.json").read_text(encoding="utf-8")
+        data = json.loads(text)
+        self.assertEqual(list(data)[-1], "enabledPlugins", "enabledPlugins must be the last key")
+        self.assertEqual(data["enabledPlugins"], {"telegram@claude-plugins-official": True})
+        self.assertEqual(text, json.dumps(data, indent=2, ensure_ascii=False) + "\n", "keep the 2-space JSON format with a final newline")
+
     def test_main_protections_are_in_the_repo(self):
         """On a freshly cloned machine (the server) the local file does not exist: the protections must already be in the repo."""
         perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
