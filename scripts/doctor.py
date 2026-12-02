@@ -406,6 +406,12 @@ def check_running(r: Report) -> None:
         if code == 0:
             r.add("ok", "the bot is running (tmux session 'gregario')")
             _c, procs = run(["ps", "-axo", "command"])
+            if shutil.which("caffeinate"):
+                if re.search(r"caffeinate -i (-w \d+|claude )", procs):
+                    r.add("ok", "the Mac is kept awake while the bot runs (caffeinate)")
+                else:
+                    r.add("warn", "the bot is running without caffeinate: an idle Mac goes to sleep and the bot and the routines stop",
+                          "restart the bot (send /new, or scripts/stop.sh && scripts/start.sh): it starts under caffeinate by itself")
             if "claude-plugins-official/telegram" in procs and "bun" in procs:
                 r.add("ok", "the Telegram plugin is running: the bot can hear you")
             else:

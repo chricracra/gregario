@@ -33,7 +33,8 @@ class DoctorBase(unittest.TestCase):
         self.bin = Path(self.tmp.name) / "bin"
         self.bin.mkdir()
         for name, body in {"node": 'echo "v22.1.0"', "bun": "echo 1.4.5", "curl": "exit 0", "perl": "exit 0",
-                           "ps": '[ -n "${STUB_NO_PLUGIN_PROCESS:-}" ] || echo "bun run --cwd /home/u/.claude/plugins/cache/claude-plugins-official/telegram/0.0.7 start"',
+                           "ps": '[ -n "${STUB_NO_PLUGIN_PROCESS:-}" ] || echo "bun run --cwd /home/u/.claude/plugins/cache/claude-plugins-official/telegram/0.0.7 start"; [ -n "${STUB_NO_CAFFEINATE:-}" ] || echo "caffeinate -i claude --permission-mode manual --effort medium"',
+                           "caffeinate": "exit 0",
                            "tmux": 'exit "${STUB_TMUX_RC:-0}"', "claude": None}.items():
             script = self.bin / name
             script.write_text(CLAUDE_STUB if name == "claude" else "#!/usr/bin/env bash\n%s\n" % body, encoding="utf-8")
@@ -299,6 +300,18 @@ class TestDoctor(DoctorBase):
         self.assertWarning(self.doctor(), "the periodic check seems stopped")
         (self.root / ".local/state/tick.json").unlink()
         self.assertWarning(self.doctor(), "the periodic routine check is not active")
+
+    def test_the_bot_under_caffeinate_is_reported_and_one_without_is_a_warning(self):
+        self.assertIn("the Mac is kept awake while the bot runs (caffeinate)", self.doctor().stdout)
+        self.assertWarning(self.doctor(STUB_NO_CAFFEINATE="1"), "the bot is running without caffeinate")
+        self.assertIn("send /new", self.doctor(STUB_NO_CAFFEINATE="1").stdout)
+
+    def test_a_caffeinate_that_belongs_to_something_else_does_not_count(self):
+        """The doctor looks for the bot's own caffeinate, not just any caffeinate on the Mac."""
+        stub = self.bin / "ps"
+        stub.write_text('#!/usr/bin/env bash\necho "bun run --cwd /home/u/.claude/plugins/cache/claude-plugins-official/telegram/0.0.7 start"\n'
+                        'echo "caffeinate -i ./some-other-script.sh"\n', encoding="utf-8")
+        self.assertWarning(self.doctor(), "the bot is running without caffeinate")
 
     def test_bot_running_but_the_telegram_plugin_is_not(self):
         """After a restart from inside another Claude Code session the bot was up but deaf: the doctor must say so."""

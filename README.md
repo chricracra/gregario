@@ -180,6 +180,12 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Install voice transcription (Linux, or Mac without `mlx_whisper`) | `scripts/install-whisper.sh [small\|medium\|large-v3-turbo]` |
 | Run all checks | `tests/run.sh` |
 
+**Keeping the Mac awake (macOS).** The bot starts under `caffeinate -i` (`scripts/bot.sh`), so an idle Mac does not go to sleep and the bot and the routines keep working.
+- It stops **idle** sleep only: the screen can turn off. **Closing the lid of a laptop still puts it to sleep** (unless the power is plugged in and an external display is connected);
+  leave the lid open and plug in the power. Gregario never uses `sudo` or changes system power settings.
+- `scripts/doctor.sh` tells you whether the running bot is under `caffeinate`. A bot started before this existed becomes protected at its next restart (`/new`).
+- To turn it off: `GREGARIO_NO_CAFFEINATE=1` in `.env`. On Linux there is no `caffeinate`: nothing changes (a server does not sleep).
+
 ## Responsible use and terms
 Read this section before using Gregario or recommending it to others.
 - **Official program, your own account.** Gregario uses the official, unmodified Claude Code binary. Everyone signs in with their **own** account;

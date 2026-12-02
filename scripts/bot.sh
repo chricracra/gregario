@@ -57,4 +57,11 @@ build_bot_flags || exit 1
 export GREGARIO_BOT=1                                             # the hooks only count activity of this session
 "$ROOT/scripts/gregario.sh" activity reset >/dev/null 2>&1 || true   # a fresh start: nothing to reset until someone writes
 
+# Keep the Mac awake while the bot runs: an idle Mac goes to sleep and then neither the bot nor the routines work. `caffeinate -i` stops only idle sleep
+# (the screen can still turn off; on a laptop the lid must stay open or an external display be connected, and plugging in the power is wise).
+# macOS only: where there is no `caffeinate` nothing changes. To turn it off: GREGARIO_NO_CAFFEINATE=1 in .env.
+no_caffeinate="${GREGARIO_NO_CAFFEINATE:-$(read_env_var GREGARIO_NO_CAFFEINATE || true)}"
+if [ -z "$no_caffeinate" ] && command -v caffeinate >/dev/null 2>&1; then
+  exec caffeinate -i claude "${BOT_FLAGS[@]}" --channels plugin:telegram@claude-plugins-official
+fi
 exec claude "${BOT_FLAGS[@]}" --channels plugin:telegram@claude-plugins-official
