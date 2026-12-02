@@ -50,13 +50,18 @@ GIT_SSH_COMMAND="ssh -i ~/.ssh/gregario_deploy -o IdentitiesOnly=yes" git clone 
 cd gregario
 ```
 
-## 5. Preparation **[SCRIPT]**
+## 5. Preparation and setup **[SCRIPT, with you at the keyboard]**
 ```bash
-deploy/setup-oracle.sh
+scripts/setup.sh
 ```
-It installs Node.js and Bun in your home (with a SHA256 check), then Playwright MCP and Chromium inside the folder.
-If programs are missing, it prints the `sudo` command to run. For Chromium it also prints the system libraries needed:
-install them **[YOU, with sudo]** with the command it shows (it is `playwright install-deps`: read what it installs).
+This is the same guided installer as on a Mac (`deploy/setup-oracle.sh` still exists and just starts it). On Ubuntu it:
+- prints **one `sudo` command** for the system packages, waits while you run it in another window, and checks again (the script never uses `sudo` itself);
+- installs Node.js and Bun in your home (`scripts/install-runtimes.sh`, with a SHA256 check), and Claude Code with the official installer (it asks first);
+- opens `claude` for the login and the folder trust prompt, installs Playwright MCP and Chromium inside the folder, and prints the **second `sudo` command**
+  (the system libraries Chromium needs: it is `playwright install-deps`, read what it installs);
+- asks for the bot token (hidden), installs the Telegram plugin, offers the routines (cron), the command menu and the first start with the pairing.
+
+You can re-run it whenever you like: it skips what is already done. Steps 6 and 7 below are what it does, written out in case you prefer to do them by hand.
 
 ## 6. The token **[YOU]**
 Do not paste it in chat and do not pass it on the command line (it would end up in the shell history):

@@ -32,6 +32,9 @@ class DoctorBase(unittest.TestCase):
         self.root = Path(self.tmp.name) / "project"
         self.bin = Path(self.tmp.name) / "bin"
         self.bin.mkdir()
+        self.home = Path(self.tmp.name) / "home"                       # the owner's home folder: ~/.claude.json says if the folder is trusted
+        self.home.mkdir()
+        (self.home / ".claude.json").write_text(json.dumps({"projects": {str(self.root): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
         for name, body in {"node": 'echo "v22.1.0"', "bun": "echo 1.4.5", "curl": "exit 0", "perl": "exit 0",
                            "ps": '[ -n "${STUB_NO_PLUGIN_PROCESS:-}" ] || echo "bun run --cwd /home/u/.claude/plugins/cache/claude-plugins-official/telegram/0.0.7 start"; [ -n "${STUB_NO_CAFFEINATE:-}" ] || echo "caffeinate -i claude --permission-mode manual --effort medium"',
                            "caffeinate": "exit 0",
@@ -69,7 +72,7 @@ class DoctorBase(unittest.TestCase):
         env = {k: v for k, v in os.environ.items()
                if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
         env.update(GREGARIO_ROOT=str(self.root), GREGARIO_DOCTOR_PATH="%s:/usr/bin:/bin" % self.bin,
-                   GREGARIO_NOW=NOW, GREGARIO_DOCTOR_OFFLINE="1")
+                   GREGARIO_NOW=NOW, GREGARIO_DOCTOR_OFFLINE="1", HOME=str(self.home))
         env.update(extra)
         return subprocess.run([sys.executable, str(ROOT / "scripts" / "doctor.py"), *flags], env=env,
                               capture_output=True, text=True, timeout=60)
@@ -91,6 +94,27 @@ class TestDoctor(DoctorBase):
         self.assertIn("0 problems", result.stdout)
         self.assertNotIn("✘", result.stdout)
         self.assertIn("the bot is running", result.stdout)
+
+    def test_folder_trust_is_checked(self):
+        result = self.doctor()
+        self.assertIn("✔ this folder is trusted by Claude Code", result.stdout)
+        (self.home / ".claude.json").write_text("{}", encoding="utf-8")                      # nothing accepted yet
+        result = self.doctor()
+        self.assertWarning(result, "this folder is not trusted by Claude Code yet")
+        self.assertIn("accept the trust prompt", result.stdout)
+        self.assertIn("browser", result.stdout)                                               # it says what breaks until then
+        (self.home / ".claude.json").unlink()                                                 # no file at all: same answer
+        self.assertWarning(self.doctor(), "this folder is not trusted by Claude Code yet")
+
+    def test_trust_given_to_a_parent_folder_counts(self):
+        (self.home / ".claude.json").write_text(json.dumps({"projects": {str(self.root.parent): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
+        self.assertIn("✔ this folder is trusted by Claude Code", self.doctor().stdout)
+
+    def test_a_refused_trust_prompt_is_not_trust(self):
+        (self.home / ".claude.json").write_text(json.dumps({"projects": {str(self.root): {"hasTrustDialogAccepted": False}}}), encoding="utf-8")
+        self.assertWarning(self.doctor(), "this folder is not trusted by Claude Code yet")
+        (self.home / ".claude.json").write_text("this is not json", encoding="utf-8")        # a broken file must not crash the doctor
+        self.assertWarning(self.doctor(), "this folder is not trusted by Claude Code yet")
 
     def test_the_token_never_appears(self):
         out = self.doctor().stdout + self.doctor("--quiet").stdout

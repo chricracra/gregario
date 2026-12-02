@@ -156,6 +156,24 @@ def check_tools(r: Report) -> None:
             r.add("warn", "%s not found (only needed to develop and publish)" % name, install_hint(package))
 
 
+def folder_trusted(root: Path) -> bool:
+    """True if Claude Code has stored that the owner accepted the trust prompt for this folder or for one of its parents
+    (`projects.<path>.hasTrustDialogAccepted` in ~/.claude.json)."""
+    try:
+        data = json.loads((Path.home() / ".claude.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    projects = data.get("projects") if isinstance(data, dict) else None
+    if not isinstance(projects, dict):
+        return False
+    for start in {root, root.resolve()}:
+        for folder in (start, *start.parents):
+            entry = projects.get(str(folder))
+            if isinstance(entry, dict) and entry.get("hasTrustDialogAccepted"):
+                return True
+    return False
+
+
 def check_claude(r: Report) -> None:
     r.section("Claude Code")
     if not shutil.which("claude"):
@@ -182,6 +200,12 @@ def check_claude(r: Report) -> None:
                 r.add("warn", "the login expires %s (in about %d days)" % (window, days), hint)
             else:
                 r.add("ok", "the login expires %s (in about %d days)" % (window, days))
+    if folder_trusted(ROOT):
+        r.add("ok", "this folder is trusted by Claude Code")
+    else:
+        r.add("warn", "this folder is not trusted by Claude Code yet",
+              "run claude here once and accept the trust prompt: until then Claude Code ignores the project's browser tools (the browser subagent "
+              "and the browser routines do not work)")
     for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
         if os.environ.get(var):
             r.add("warn", "%s is set in this shell" % var,

@@ -2,7 +2,7 @@
 # Reads on stdin the output of `playwright install-deps --dry-run chromium` and says what to do about the system libraries
 # Chromium needs on Linux: how many are missing and the exact command to install them (it needs sudo: you run it yourself).
 #   ./node_modules/.bin/playwright install-deps --dry-run chromium 2>&1 | deploy/chromium-libs-hint.sh /path/to/gregario
-# Used by deploy/setup-oracle.sh. It installs nothing.
+# Used by scripts/setup.sh. It installs nothing.
 set -euo pipefail
 
 ROOT="${1:-.}"

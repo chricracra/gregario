@@ -66,11 +66,21 @@ macOS or Linux (also Ubuntu ARM64), Node.js 20+, Python 3.9+, Bun, tmux, Claude 
 For development: git and gitleaks. Windows is not supported natively (see [Windows](#windows-through-wsl2-tried-on-one-pc)).
 
 ## Installation
-**The easy way:** `scripts/setup.sh` (guided, can be re-run; `--dry-run` shows what it would do without doing anything).
-It never uses `sudo`, asks before installing anything, and you type the bot token hidden: it never goes through chat or visible commands.
-Then `scripts/doctor.sh` checks that everything is fine and tells you what to fix.
+**The easy way, on every system:** get the code (`git clone <this-repo> gregario && cd gregario`) and run `scripts/setup.sh`. It is guided, asks before installing
+anything, can be re-run (it skips what is done) and `--dry-run` shows what it would do without doing anything. In order, it:
+1. checks the programs: on a **Mac** it offers Homebrew; on **Ubuntu or WSL2** it prints **one `sudo` command** for the system packages, waits while you run it in another window and checks again;
+   Node.js and Bun go in your home folder (`~/.local`, no `sudo`, downloads checked with SHA256);
+2. installs **Claude Code** with the official installer if it is missing, and opens `claude` for the **login** and the **folder trust prompt**;
+3. installs the browser (Playwright and Chromium, inside the folder); on Linux it checks the system libraries Chromium needs and prints the second `sudo` command;
+4. asks for the bot token (typed hidden, it goes only into `.env`, mode 600), installs the Telegram plugin, offers voice transcription;
+5. offers the automatic routines (launchd or cron), the command menu on Telegram, and the first start where you pair the bot with your Telegram account;
+6. runs `scripts/doctor.sh`, which says what is left to fix.
 
-**By hand (macOS):**
+It never uses `sudo` itself. Four things stay yours on purpose, because they are decisions about your accounts and your computer: creating the bot with @BotFather,
+the Claude login, the folder trust prompt and the pairing. On a Mac this was used from the start; on Ubuntu the same steps were done by hand on one Windows PC (see below);
+the installer is tested in the CI with fake programs, and **has not been tried yet on a clean Linux server or a clean Windows PC**.
+
+**By hand (macOS)**, if you prefer not to use the installer:
 ```bash
 brew install node bun tmux gitleaks
 git clone <this-repo> gregario && cd gregario
@@ -83,7 +93,7 @@ scripts/bot.sh                    # first start in the foreground: accept the fo
 ```
 In the Claude Code terminal: write to the bot on Telegram, it answers with a code, then
 `/telegram:access pair <code>` and `/telegram:access policy allowlist`. From then on use `scripts/start.sh` (tmux).
-Check the token with `scripts/check-telegram.sh`. For the command menu on Telegram (status, pause, resume, new): `scripts/set-telegram-commands.sh`.
+Check the token with `scripts/check-telegram.sh`. For the command menu on Telegram (info, pause, resume, new): `scripts/set-telegram-commands.sh`.
 
 **Automatic routines** (needed for the 8 o'clock routine and for the ones created from Telegram):
 ```bash
@@ -95,27 +105,25 @@ On Linux: `deploy/install-cron.sh` installs both. Other commands: `run`, `status
 ### Windows (through WSL2, tried on one PC)
 Gregario does not run natively on Windows: its scripts need Bash and `tmux`, and the routines need cron or launchd.
 You can run the **Linux version inside WSL2** (Windows Subsystem for Linux). It was **tried by hand on one PC** (Windows 11 Pro, Intel x86_64, Ubuntu 26.04 in WSL2, 2026-12-02);
-the CI does not test it. What worked there:
-- the steps below, `scripts/setup.sh`, the pairing and the bot on Telegram, with the Allow button for `bash` commands arriving on Telegram;
+the CI does not test it. What worked there, with the installation steps done **by hand, one by one** (the single `scripts/setup.sh` that now does them was written after that
+trial and **has not been tried on Windows yet**):
+- the installation, the pairing and the bot on Telegram, with the Allow button for `bash` commands arriving on Telegram;
 - the 349 automatic tests (`tests/run.sh`) and the read-only browser (`scripts/test-browser.sh`, after accepting the folder trust prompt);
 - the 5-minute scheduler with `deploy/install-cron.sh` (`scripts/gregario.sh status` showed "Scheduler: last check ... ago"), and a one-time reminder asked in the chat
   ("in 10 minutes ...") that arrived 11 minutes after the request;
 - the login window (`browser-session login <site>`): it opened on the Windows screen, the session was saved, listed and removed;
-- the bot kept answering with every window closed, once `instanceIdleTimeout=-1` was set (step 7).
+- the bot kept answering with every window closed, once `instanceIdleTimeout=-1` was set (step 4).
 
 **Not tried:** Windows 10, ARM PCs, voice messages, a start after a Windows restart, runs of many days. If you try it, please open an issue with the result, good or bad.
 1. In PowerShell as administrator: `wsl --install -d Ubuntu`, restart if asked, and create the Linux user. If it stops with `HCS_E_HYPERV_NOT_INSTALLED`
    ("virtualization is not enabled"), turn on virtualization (Intel VT-x or AMD SVM) in the BIOS/UEFI settings of the PC and run it again.
 2. Open the Ubuntu terminal and work **only inside the Linux home** (for example `~/gregario`), not in `/mnt/c/...`: it is faster and it keeps file permissions (`chmod 600 .env` does nothing on the Windows disk).
-3. Install the programs: `sudo apt-get update && sudo apt-get install -y git curl unzip tmux python3 python3-venv xz-utils ca-certificates`,
-   then Claude Code, without `sudo`: `curl -fsSL https://claude.ai/install.sh | bash`. Close and reopen the terminal, write `claude` and log in (it shows a link to open in the Windows browser).
-4. `git clone <this-repo> gregario && cd gregario`, then `deploy/setup-oracle.sh` (despite its name it is generic Ubuntu: it installs Node.js and Bun in your home,
-   Playwright and Chromium in the folder, and warns on x86_64). At the end it says how many system libraries Chromium still needs (about 50 packages, about 100 MB to download) and prints the `sudo` command for them.
-5. Run `claude` once in the project folder, accept the **folder trust prompt** and leave with `/exit`. Until you do, Claude Code ignores the tools of the project's browser subagent and
-   `scripts/test-browser.sh` fails (it says so). It must end with "Browser test OK."
-6. `scripts/setup.sh` (the token is typed hidden), `scripts/bot.sh` for the first start and the pairing, `scripts/start.sh`, `scripts/doctor.sh`.
-   For the routines: `deploy/install-cron.sh` (if `crontab` is missing: `sudo apt-get install -y cron`).
-7. **The bot lives only while Ubuntu is running.** By default WSL stops Ubuntu when its last window closes, and the bot and the routines stop with it (seen on a real PC: after closing every window,
+3. Get the code and run the installer: `sudo apt-get update && sudo apt-get install -y git`, then `git clone <this-repo> gregario && cd gregario` and `scripts/setup.sh`.
+   It prints the two `sudo` commands you have to run (the system packages, and the libraries Chromium needs: about 50 packages, about 100 MB to download), installs Node.js, Bun,
+   Claude Code and the browser, and opens `claude` for the login (it shows a link to open in the Windows browser) and the **folder trust prompt**. Until the folder is trusted,
+   Claude Code ignores the tools of the project's browser subagent and `scripts/test-browser.sh` fails (it says so); once it is, that script must end with "Browser test OK."
+   Then the token, the pairing and the routines are in the same installer (`crontab` may be missing on a bare Ubuntu: `sudo apt-get install -y cron`).
+4. **The bot lives only while Ubuntu is running.** By default WSL stops Ubuntu when its last window closes, and the bot and the routines stop with it (seen on a real PC: after closing every window,
    `wsl -l -v` said `Stopped` and the bot did not answer). Two ways around it:
    - keep an Ubuntu window open (you can minimize it); or
    - create `%UserProfile%\.wslconfig` with `[general]` and `instanceIdleTimeout=-1` (Microsoft's documentation: "Set to -1 to disable auto shutdown"), run `wsl --shutdown` once and start the bot again
@@ -392,14 +400,14 @@ tests/run.sh      # syntax, shellcheck and 340+ tests (Python, standard library 
   and an old `enabledMcpjsonServers` list left in `.claude/settings.local.json` (the project no longer has a `.mcp.json`: delete that line).
 - **The bot seems stuck:** it is probably waiting for a permission from you. `tmux attach -t gregario` and answer (leave with `Ctrl-b` then `d`, never with `Ctrl-C`).
 - **`/status` answers "Paired as ...":** that is the Telegram plugin, not Gregario. Write `/info` (or `/stato`).
-- **On Windows the bot stops when I close Ubuntu:** see step 7 of the [Windows](#windows-through-wsl2-tried-on-one-pc) section. `tmux attach` says "no sessions" when it has happened.
+- **On Windows the bot stops when I close Ubuntu:** see step 4 of the [Windows](#windows-through-wsl2-tried-on-one-pc) section. `tmux attach` says "no sessions" when it has happened.
 - **`scripts/test-browser.sh` fails and the log says "this workspace has not been trusted":** run `claude` once in the project folder and accept the trust prompt.
 - **⚠️ message from a routine:** it gives the reason. If it is an expired login, open `claude` and run `/login`. Details: `/info` and `.local/logs/`.
 - **`/info` says "Scheduler: not active":** the periodic check is missing: `scripts/install-launchd.sh install tick` (Mac) or `deploy/install-cron.sh` (Linux).
 - **One bot per token:** do not start two copies (Mac and server) together.
 
 ## Running it on a Linux server (optional)
-For those who want to run it on a server (for example Oracle Cloud Always Free, Ubuntu ARM64) there are `deploy/oracle-guide.md` and `deploy/setup-oracle.sh`.
+For those who want to run it on a server (for example Oracle Cloud Always Free, Ubuntu ARM64) there are `deploy/oracle-guide.md` and the same `scripts/setup.sh` (`deploy/setup-oracle.sh` just starts it).
 Read [Responsible use and terms](#responsible-use-and-terms) first: it has not been verified that the terms allow an unattended session on a server.
 On the server voice messages are transcribed with `faster-whisper` (CPU, offline): not tested on Oracle, less accurate than the model used on the Mac, speed still to be measured.
 
