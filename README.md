@@ -128,8 +128,8 @@ You define them in plain words ("every Monday at 9 do X"): the bot shows you the
   you get a "missed reminder" message instead. A failed fixed message is retried up to 3 times, a one-time AI routine only once;
 - a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, email, forms, job applications. It can also **read
   the pages of the sites you list** with the read-only browser (`--browser --sites <site>`, next point);
-- a **browser routine** (`--browser --sites www.example.org`, up to 5 sites) opens and reads pages, unattended: no clicks, no forms, no login (if a page needs one,
-  it stops and says so). It uses an isolated in-memory browser profile (nothing is saved, no clash with the bot's own browser), no connectors, the block list of
+- a **browser routine** (`--browser --sites www.example.org`, up to 5 sites) opens and reads pages, unattended: no clicks, no forms, and it never logs in by itself (if a page needs a login it stops and says so;
+  for a site where you logged in by hand it reuses that session, see [Sites where you are logged in](#sites-where-you-are-logged-in-sessions)). It uses an isolated in-memory browser profile (nothing is saved, no clash with the bot's own browser), no connectors, the block list of
   banks and payments, and only your sites as trusted origins (Playwright says this is a limit, not a security boundary, and it does not cover redirects).
   It respects `robots.txt` unless you made the exception for that exact site;
 - a routine can name one of your subagents (`--agent <name>`): its instructions are added to the routine, whose tools stay web search only;
@@ -139,7 +139,7 @@ You define them in plain words ("every Monday at 9 do X"): the bot shows you the
   It makes one `HEAD` request per link from your computer (a small `GET` if a site refuses `HEAD`), reads no page content, asks for at most 15 links,
   and never requests private, loopback or link-local addresses (also checked on redirects). If no link can be verified at all (no connection), the text is sent as it is, with a note;
 - the text of the results goes through a filter that removes the sites in `config/blocked-domains.txt` (LinkedIn, Indeed, Glassdoor, TikTok, Fiverr, Upwork, Facebook, Instagram);
-- if the Mac was asleep, a routine runs on wake-up if less than 3 hours have passed since its time; with `/pause` the skipped runs are **not** made up;
+- if the Mac was asleep, a routine runs on wake-up if less than 3 hours have passed since its time; with `/pause` the skipped runs are **not** made up (a pending one-time reminder is kept: it is sent after `/resume`, or announced as missed);
 - a new routine never runs for a time that has already passed.
 
 A ready-made template is in `routines/examples/part-time-jobs.prompt.md` (part-time shift jobs; adapt it with your own area):
@@ -147,6 +147,13 @@ A ready-made template is in `routines/examples/part-time-jobs.prompt.md` (part-t
 scripts/gregario.sh routines add part-time-jobs --schedule "daily 08:30" \
   --description "Part-time shift jobs" --tools WebSearch < your-text.md
 ```
+Options of `routines add`, `edit` and `preview` (the text of the routine goes on stdin, unless you use `--message`, `--interests` or `--browser` without a text):
+- `--schedule "<when>"` and `--description "<one line>"` are needed; `--tools WebSearch`, `--model sonnet|haiku`, `--agent <name>` are optional;
+- `--message "<fixed text>"` sends that text without Claude; `--browser --sites <site>[,<site>]` reads those pages with the read-only browser;
+- `--interests` is the "news for you" routine (default text; add `--prompt-stdin` to give your own text on stdin); `--no-repeat` never sends a link already sent
+  (applied automatically with `--interests`);
+- then `routines list`, `show <name>`, `enable <name>`, `disable <name>`, `remove <name>`, and `scripts/run-routine.sh <name> --dry-run` to run one without sending.
+
 To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env` (for example `Italian`). Without it, a routine answers in the language of its own instructions.
 
 ## Daily use
@@ -157,8 +164,10 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Stop it | `scripts/stop.sh` |
 | Status, pause, resume | `scripts/gregario.sh status` / `pause` / `resume` |
 | Routines | `scripts/gregario.sh routines list` / `show <name>` / `add` / `edit` / `remove` / `enable` / `disable` |
-| Sites where you let the browser skip `robots.txt` (terminal only) | `scripts/gregario.sh browser-sites list` / `add <site>` / `remove <site>` |
-| Sites where you logged in by hand, for the bot to read (terminal only) | `scripts/gregario.sh browser-session list` / `login <site>` / `remove <site>` |
+| Sites where you let the browser skip `robots.txt` (`add` and `remove`: terminal only) | `scripts/gregario.sh browser-sites list` / `check <site>` / `add <site>` / `remove <site>` |
+| Sites where you logged in by hand, for the bot to read (`login`: terminal only, on the computer with a screen) | `scripts/gregario.sh browser-session list` / `check <site>` / `login <site>` / `remove <site>` / `refresh` / `verify` (`refresh` rebuilds the generated files, the doctor tells you when; `verify` checks them) |
+| Try the browser on a public page | `scripts/test-browser.sh` |
+| Preview a routine without saving it | `scripts/gregario.sh routines preview <name> <same options as add>` |
 | Memory (at most 50 entries and 5000 characters) | `scripts/gregario.sh memory list` / `find <words>` / `add "<sentence>"` / `forget <id>` |
 | New conversation now | `scripts/gregario.sh new` |
 | How heavy is the bot's context? | `scripts/measure-context.sh` (real tokens per request; `--legacy` for the old flags) |
