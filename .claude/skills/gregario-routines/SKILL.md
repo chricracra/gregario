@@ -20,6 +20,12 @@ A routine is a data file; the scheduler runs it by itself, without you, and the 
 - `--schedule` format: `daily 08:30` | `weekly mon 09:00` (days mon,tue,wed,thu,fri,sat,sun, also several days with a comma)
   | `monthly 1 09:00` (day from 1 to 28) | `hourly 15` (every hour at minute 15) | `once 2026-12-24 09:00` (one time only, within about a year).
   Never more than once an hour, at most 5 active routines (a pending one-time reminder counts too).
+- **"News for you" routines** (the owner asks for suggestions based on their interests, "send me something interesting every week"): they need the
+  memory to have entries (check with `scripts/gregario.sh memory list`; if it is empty, say so and offer to save a few interests first, memory skill).
+  Create with `--interests` (and a schedule of at most once a day, weekly is the default to suggest), for example
+  `scripts/gregario.sh routines add weekly-news --schedule "weekly sat 10:00" --description "Weekly news for you" --interests`.
+  No prompt is needed: the script adds the memory to the routine each time it runs, and the routine never sends a link it already sent
+  (it says "nothing new" instead). The preview shows how many memory entries it will use. Each run is a full Claude run: keep it weekly.
 - **One-time reminders** ("remind me on Thursday at 3 pm to call the dentist"): first run `date '+%Y-%m-%d %H:%M %A'` to know today, work out the exact
   date, and use `--schedule "once YYYY-MM-DD HH:MM" --message "<text>"`. Show the exact date and time in the preview. After it is sent the reminder is
   deleted (its place is free again); if the computer was off for more than 6 hours the owner gets a "missed reminder" message instead.

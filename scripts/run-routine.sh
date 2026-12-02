@@ -197,6 +197,12 @@ else
   if [ -n "${msg//[[:space:]]/}" ]; then
     checked="$(printf '%s' "$msg" | "$GREG" check-links --language="$language" 2>>"$LOG")" && msg="$checked"
   fi
+  # A routine that must not repeat itself: drop the lines whose links it already sent (they are recorded only after a successful send)
+  no_repeat="no"
+  [ "$DYNAMIC" -eq 1 ] && no_repeat="$("$GREG" routine-meta "$NAME" no-repeat 2>/dev/null || echo no)"
+  if [ "$no_repeat" = "yes" ] && [ -n "${msg//[[:space:]]/}" ]; then
+    fresh="$(printf '%s' "$msg" | "$GREG" dedupe-links "$NAME" --language="$language" 2>>"$LOG")" && msg="$fresh"
+  fi
 fi
 msg="${msg:0:3900}"   # Telegram accepts at most 4096 characters
 
@@ -216,6 +222,7 @@ fi
 
 if send_telegram "$msg"; then
   log "message sent"; record ok
+  [ "${no_repeat:-no}" = "yes" ] && { printf '%s' "$msg" | "$GREG" record-links "$NAME" 2>>"$LOG" || true; }
   rm -f "$ALERT_STAMP"      # all good: the next error will be reported right away
 else
   log "ERROR: Telegram send failed"; record error "sending on Telegram failed"; exit 1

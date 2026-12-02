@@ -120,6 +120,9 @@ you choose or create your own, without touching the code.
 ## Routines created from Telegram
 You define them in plain words ("every Monday at 9 do X"): the bot shows you the routine, you confirm, it saves it. The limits are in the **code**, not only in the instructions:
 - at most **5 active routines**, and never more often than **once an hour**;
+- **news for you**: `--interests` makes a routine that, at most once a day (weekly by default), searches the web with what is in your memory and sends
+  up to 3 items with links; it never sends a link it already sent, and with an empty memory it just asks you what you like. Only routines you create
+  do this: the bot never writes to you on its own;
 - allowed schedules: `daily 08:30`, `weekly mon,thu 09:00`, `monthly 1 09:00`, `hourly 15`, and `once 2026-12-24 09:00` for a **one-time reminder** (computer or server time).
   A one-time routine is deleted after it is sent (a pending one counts among the 5); if the computer was off for more than 6 hours, you get a "missed reminder" message instead;
 - a routine **can only search the web and write a text** that reaches you on Telegram: no Bash, files, email, forms, job applications. It can also **read
