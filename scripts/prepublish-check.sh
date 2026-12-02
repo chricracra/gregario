@@ -153,7 +153,10 @@ if [ "$bad_mail" -eq 0 ]; then
 else
   bad "$bad_mail non-anonymous email addresses among the commit authors" "git config user.email <id>+<user>@users.noreply.github.com; old commits must be rewritten (git filter-repo)"
 fi
-if [ -n "$gname" ] && [ "$gname" != "$lname" ] && git log --all --format='%an%n%cn' | sort -u | grep -qxF "$gname"; then
+# Never `command | grep -q` under pipefail: grep -q exits at the first match, the writer gets SIGPIPE and the whole pipeline
+# "fails" at random when the output is bigger than the pipe buffer. Capture the text first, then search it.
+author_names="$(git log --all --format='%an%n%cn' | sort -u)"
+if [ -n "$gname" ] && [ "$gname" != "$lname" ] && grep -qxF -- "$gname" <<<"$author_names"; then
   bad "your name in git (global) appears as the author of some commits" "use name and email only for this repository: git config user.name <user>"
 else
   ok "no real name among the authors"
@@ -174,20 +177,29 @@ if git ls-files --error-unmatch .env.example >/dev/null 2>&1; then
   with_values="$(git show HEAD:.env.example 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*=.+' || true)"
   if [ -z "$with_values" ]; then ok ".env.example without values"; else bad ".env.example contains values" "they must stay empty"; fi
 fi
-if git show HEAD:README.md 2>/dev/null | grep -qiE "warning|avvertenz"; then ok "the README has the warnings"; else warn "the README has no warnings section"; fi
-if git show HEAD:README.md 2>/dev/null | grep -qiE "responsible use|uso responsabile"; then ok "the README has the responsible use and terms section"; else bad "the README has no \"Responsible use and terms\" section" "it is needed before inviting others to use it"; fi
-if git show HEAD:.github/workflows/ci.yml 2>/dev/null | grep -qE 'uses: .+@[0-9a-f]{40}'; then
-  if git show HEAD:.github/workflows/ci.yml | grep -E 'uses:' | grep -vqE '@[0-9a-f]{40}'; then warn "the CI has actions not pinned by commit hash"; else ok "CI actions pinned by commit hash"; fi
+readme_text="$(git show HEAD:README.md 2>/dev/null || true)"
+ci_text="$(git show HEAD:.github/workflows/ci.yml 2>/dev/null || true)"
+if grep -qiE "warning|avvertenz" <<<"$readme_text"; then ok "the README has the warnings"; else warn "the README has no warnings section"; fi
+if grep -qiE "responsible use|uso responsabile" <<<"$readme_text"; then ok "the README has the responsible use and terms section"; else bad "the README has no \"Responsible use and terms\" section" "it is needed before inviting others to use it"; fi
+if grep -qE 'uses: .+@[0-9a-f]{40}' <<<"$ci_text"; then
+  unpinned_actions="$(grep -E 'uses:' <<<"$ci_text" | grep -vE '@[0-9a-f]{40}' || true)"
+  if [ -n "$unpinned_actions" ]; then warn "the CI has actions not pinned by commit hash"; else ok "CI actions pinned by commit hash"; fi
 fi
 
 # ---------------------------------------------------------------- 8. tests
 section "Tests"
 if [ "$SKIP_TESTS" -eq 1 ]; then
   warn "tests skipped (--skip-tests)"
-elif "$ROOT/tests/run.sh" >/dev/null 2>&1; then
-  ok "syntax, shellcheck and tests pass"
 else
-  bad "the tests do not pass" "run tests/run.sh for the details"
+  # keep the output: a failure that cannot be repeated by hand must still leave its cause behind
+  test_log="$(mktemp "${TMPDIR:-/tmp}/gregario-tests.XXXXXX")"
+  if "$ROOT/tests/run.sh" >"$test_log" 2>&1 </dev/null; then
+    ok "syntax, shellcheck and tests pass"
+    rm -f "$test_log"
+  else
+    bad "the tests do not pass" "full output saved in $test_log (run tests/run.sh to see it again); last lines:"
+    tail -n 15 "$test_log" | sed 's/^/      /'
+  fi
 fi
 
 # ---------------------------------------------------------------- 9. GitHub

@@ -1,7 +1,7 @@
 # Third-party licenses
 
 Gregario is under the **MIT** license (see `LICENSE`). It uses the programs below **without including them in the repository**:
-they are installed on your machine. Check done on 2026-12-01 (updated for Phase 2).
+they are installed on your machine. Check done on 2026-12-01; the voice models were re-checked on 2026-12-02.
 
 ## Project dependencies (`package-lock.json`)
 
@@ -23,7 +23,9 @@ they are installed on your machine. Check done on 2026-12-01 (updated for Phase 
 | Bun | MIT (with LGPL-2.0+, Apache-2.0, BSD, etc. components) | needed by the Telegram plugin |
 | faster-whisper 1.2.1, CTranslate2, onnxruntime | MIT | voice transcription (`scripts/install-whisper.sh`), in `.local/venv-whisper/` |
 | PyAV (`av`), tokenizers, huggingface-hub, numpy | BSD-3-Clause, Apache-2.0, BSD-3-Clause | dependencies of faster-whisper. PyAV's packages contain FFmpeg libraries with their own licenses (LGPL/GPL depending on the build): installed, not redistributed |
-| Whisper "small" model (converted for CTranslate2) | MIT according to OpenAI's Whisper (model card not read: to be re-checked) | downloaded into `.local/models/` |
+| `mlx-whisper` 0.4.3 (Mac voice transcription, installed by you with pip) | MIT | not part of this repository |
+| Whisper "small" model, converted for CTranslate2 (`Systran/faster-whisper-small`) | MIT, as declared on its Hugging Face page (read on 2026-12-02) | downloaded into `.local/models/`; the original `openai/whisper-small` page declares Apache-2.0 and the `openai/whisper` repository MIT: both are permissive |
+| Whisper "large-v3-turbo" model, converted for MLX (`mlx-community/whisper-large-v3-turbo`, default on the Mac) | **no license declared** on the conversion's Hugging Face page (checked on 2026-12-02); the original `openai/whisper-large-v3-turbo` declares MIT | downloaded by `mlx_whisper` into the Hugging Face cache of your Mac, never by this repository and never redistributed. If you prefer a model with a declared license, set `MLX_WHISPER_MODEL` in `.env` |
 | Python 3 (standard library only) | PSF License | `scripts/gregario.py` and the tests: no additional packages |
 | shellcheck (development tool, via `shellcheck-py`) | GPL-3.0-or-later | script checking only, installed in `.local/pylibs/`, **not** included in the repo |
 | `actions/checkout` (GitHub Actions) | MIT | used by the CI, pinned by commit hash |

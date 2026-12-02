@@ -152,7 +152,7 @@ fi
 say "5/6 Telegram plugin for Claude Code"
 if [ "$SKIP_PLUGIN" -eq 1 ]; then
   echo "skipped (--skip-plugin)"
-elif command -v claude >/dev/null 2>&1 && claude plugin list 2>/dev/null | grep -q "telegram@claude-plugins-official"; then
+elif command -v claude >/dev/null 2>&1 && plugin_list="$(claude plugin list 2>/dev/null)" && grep -q "telegram@claude-plugins-official" <<<"$plugin_list"; then
   echo "ok: already installed"
 elif ask "Install the plugin telegram@claude-plugins-official (for this project only)?"; then
   act claude plugin install telegram@claude-plugins-official --scope project

@@ -351,7 +351,7 @@ What you should know, honestly:
 
 ## Tests and automatic checks
 ```bash
-tests/run.sh      # syntax, shellcheck and 140+ tests (Python, standard library only)
+tests/run.sh      # syntax, shellcheck and 340+ tests (Python, standard library only; a few minutes)
 ```
 - The tests use a temporary folder and a fake `claude`: no network, no messages on Telegram. They cover schedules, limits,
   pause, tolerance to delays, error alerts, the site filter, memory, skills and repository checks (valid JSON, executable scripts, no personal data).

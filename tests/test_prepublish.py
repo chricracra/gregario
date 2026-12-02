@@ -191,6 +191,48 @@ class TestPrepublish(PrepublishBase):
         self.commit("not pinned")
         self.assertIn("! the CI has actions not pinned", self.check().stdout)
 
+    def test_big_readme_is_always_recognised(self):
+        # `git show README | grep -q` under pipefail failed at random for a README bigger than the pipe buffer:
+        # the keywords are at the top and the rest of the file is still being written when grep exits
+        filler = "A long paragraph of text that only fills the file up.\n" * 5000          # about 270 KB
+        self.write("README.md", "# Test\n\n## Warnings\nExperimental software.\n\n## Responsible use and terms\nRead the terms.\n\n" + filler)
+        self.commit("big readme")
+        for _ in range(4):                                # the old code failed on the first try; each run takes a few seconds
+            out = self.check().stdout
+            self.assertIn("✔ the README has the warnings", out)
+            self.assertIn("✔ the README has the responsible use and terms section", out)
+            self.assertNotIn("✘", out)
+
+    def run_with_tests(self, run_sh):
+        """Runs the check WITH the tests step, using a fake tests/run.sh; the temporary folder is also TMPDIR."""
+        tests_dir = self.repo / "tests"
+        tests_dir.mkdir(exist_ok=True)
+        script = tests_dir / "run.sh"
+        script.write_text(run_sh, encoding="utf-8")
+        script.chmod(0o755)
+        env = dict(self.env, TMPDIR=self.tmp.name)
+        return subprocess.run([str(self.repo / "scripts" / "prepublish-check.sh"), "--skip-gitleaks"],
+                              cwd=self.repo, env=env, capture_output=True, text=True, timeout=120)
+
+    def leftover_logs(self):
+        return list(Path(self.tmp.name).glob("gregario-tests.*"))
+
+    def test_failing_tests_leave_their_output(self):
+        result = self.run_with_tests("#!/usr/bin/env bash\necho 'FAIL: test_something (tests.test_x)'\necho 'AssertionError: 1 != 2'\nexit 1\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("✘ the tests do not pass", result.stdout)
+        self.assertIn("FAIL: test_something", result.stdout)                  # the cause is shown, not hidden
+        logs = self.leftover_logs()
+        self.assertEqual(len(logs), 1)                                          # and the full output is kept
+        self.assertIn("AssertionError: 1 != 2", logs[0].read_text(encoding="utf-8"))
+        self.assertIn(str(logs[0]), result.stdout)
+
+    def test_passing_tests_leave_nothing_behind(self):
+        result = self.run_with_tests("#!/usr/bin/env bash\necho fine\nexit 0\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("✔ syntax, shellcheck and tests pass", result.stdout)
+        self.assertEqual(self.leftover_logs(), [])
+
     def test_unknown_option_and_help(self):
         bad = subprocess.run([str(self.repo / "scripts" / "prepublish-check.sh"), "--what"], cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)
