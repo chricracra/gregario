@@ -40,7 +40,7 @@ PY
     ;;
   run)
     launchctl kickstart -k "$DOMAIN/$LABEL"
-    echo "'$JOB' started by launchd. Check the logs in .local/logs/ or /status."
+    echo "'$JOB' started by launchd. Check the logs in .local/logs/ or write /info to the bot."
     ;;
   status)
     launchctl print "$DOMAIN/$LABEL" 2>&1 | grep -E "state|last exit code|runs|program|Hour|Minute" || echo "Not active."

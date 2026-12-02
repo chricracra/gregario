@@ -88,8 +88,9 @@ fi
 
 say "5/5 Playwright MCP and Chromium (inside the project folder)"
 "$ROOT/scripts/install-browser.sh"
-echo "System libraries required by Chromium (you install them with sudo, if they are missing):"
-"$ROOT/node_modules/.bin/playwright" install-deps --dry-run chromium 2>&1 | tail -4 || true
+echo "System libraries Chromium needs:"
+deps_check="$("$ROOT/node_modules/.bin/playwright" install-deps --dry-run chromium 2>&1 || true)"
+"$ROOT/deploy/chromium-libs-hint.sh" "$ROOT" <<<"$deps_check"
 
 cat <<EOF
 

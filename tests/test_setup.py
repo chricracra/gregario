@@ -44,6 +44,7 @@ class TestSetup(unittest.TestCase):
         self.assertIn("DRY RUN", result.stdout)
         self.assertIn("[dry run] would run: cp .env.example .env", result.stdout)
         self.assertIn("[dry run] would run: chmod 600 .env", result.stdout)
+        self.assertNotIn("created .env", result.stdout)             # it created nothing: a dry run must not claim it did
         self.assertIn("I would ask you for the bot token (hidden typing)", result.stdout)
         self.assertIn("claude plugin install telegram@claude-plugins-official --scope project", result.stdout)
         self.assertIn("scripts/install-browser.sh", result.stdout)

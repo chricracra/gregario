@@ -30,7 +30,7 @@ That is why security is the most important part of the project.
 - Whoever controls your **Telegram account** controls the bot: turn on two-step verification. See the "Security" section of the README.
 
 ## What is NOT covered
-- Native Windows (not supported); WSL2 is unverified.
+- Native Windows (not supported). WSL2 was tried by hand on one PC (see the README) and is not tested by the CI.
 - Vulnerabilities in Claude Code, the Telegram plugin, Playwright or Bun: report them to their respective authors.
 - Changes you yourself make to the permissions in the local file `.claude/settings.local.json`: the more permissions you pre-approve, the more risk.
 

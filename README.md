@@ -3,7 +3,7 @@
 A personal assistant for **one person's personal use**, inspired by xAI's Grok Bot.
 You write to it on Telegram and Claude Code (the official program, signed in with your own account) answers. It can also work on its own
 with a few light scheduled routines, which you can ask for in plain words.
-It runs on macOS and Linux. On Windows only through WSL2, and that is **not verified** yet (see [Windows](#windows-through-wsl2-not-verified)).
+It runs on macOS and Linux. On Windows only through WSL2: tried by hand on one PC, not tested by the CI (see [Windows](#windows-through-wsl2-tried-on-one-pc)).
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
@@ -15,10 +15,11 @@ It runs on macOS and Linux. On Windows only through WSL2, and that is **not veri
 
 ## What it can do
 The bot answers in the language you write to it. The commands below also work in Italian (`/stato`, `/pausa`, `/riprendi`, `/nuovo`).
+**Not `/status`:** the Telegram plugin answers `/start`, `/help` and `/status` by itself (`/status` only says "Paired as ...") and never passes them to the bot. That is why the command is `/info`.
 
 | You write to the bot | What happens |
 |---|---|
-| `/status` | Shows what it is doing, the latest routine runs with their result, the next one, recent errors |
+| `/info` (or `/stato`) | Shows what it is doing, the latest routine runs with their result, the next one, recent errors |
 | `/pause` and `/resume` | Suspends and re-enables **all** routines (the bot keeps answering) |
 | `/new` | Starts a fresh conversation: the chat history is forgotten, memory, skills, routines and subagents stay. It also happens by itself after 30 minutes of silence and every night at 04:00 |
 | "remember that…" / "forget…" | Saves or deletes a fact in a local file and uses it in its answers. Refuses passwords, PINs, cards, IBANs, tax IDs |
@@ -62,7 +63,7 @@ flowchart LR
 
 ## Requirements
 macOS or Linux (also Ubuntu ARM64), Node.js 20+, Python 3.9+, Bun, tmux, Claude Code with a login, a Telegram bot created with @BotFather.
-For development: git and gitleaks. Windows is not supported natively (see [Windows](#windows-through-wsl2-not-verified)).
+For development: git and gitleaks. Windows is not supported natively (see [Windows](#windows-through-wsl2-tried-on-one-pc)).
 
 ## Installation
 **The easy way:** `scripts/setup.sh` (guided, can be re-run; `--dry-run` shows what it would do without doing anything).
@@ -91,15 +92,35 @@ scripts/install-launchd.sh install tick     # every-5-minutes check of the routi
 ```
 On Linux: `deploy/install-cron.sh` installs both. Other commands: `run`, `status`, `uninstall` (launchd) and `remove` (cron).
 
-### Windows (through WSL2, not verified)
+### Windows (through WSL2, tried on one PC)
 Gregario does not run natively on Windows: its scripts need Bash and `tmux`, and the routines need cron or launchd.
-On Windows 10 or 11 you can try the **Linux version inside WSL2** (Windows Subsystem for Linux). This path is **not verified**: nobody has run it yet.
-If you try it, please open an issue with the result, good or bad.
-1. In PowerShell as administrator: `wsl --install -d Ubuntu`, restart if asked, and create the Linux user.
+You can run the **Linux version inside WSL2** (Windows Subsystem for Linux). It was **tried by hand on one PC** (Windows 11 Pro, Intel x86_64, Ubuntu 26.04 in WSL2, 2026-12-02);
+the CI does not test it. What worked there:
+- the steps below, `scripts/setup.sh`, the pairing and the bot on Telegram, with the Allow button for `bash` commands arriving on Telegram;
+- the 349 automatic tests (`tests/run.sh`) and the read-only browser (`scripts/test-browser.sh`, after accepting the folder trust prompt);
+- the 5-minute scheduler with `deploy/install-cron.sh` (`/info` showed "Scheduler: last check ... ago");
+- the login window (`browser-session login <site>`): it opened on the Windows screen, the session was saved, listed and removed;
+- the bot kept answering with every window closed, once `instanceIdleTimeout=-1` was set (step 7).
+
+**Not tried:** Windows 10, ARM PCs, voice messages, a start after a Windows restart, runs of many days. If you try it, please open an issue with the result, good or bad.
+1. In PowerShell as administrator: `wsl --install -d Ubuntu`, restart if asked, and create the Linux user. If it stops with `HCS_E_HYPERV_NOT_INSTALLED`
+   ("virtualization is not enabled"), turn on virtualization (Intel VT-x or AMD SVM) in the BIOS/UEFI settings of the PC and run it again.
 2. Open the Ubuntu terminal and work **only inside the Linux home** (for example `~/gregario`), not in `/mnt/c/...`: it is faster and it keeps file permissions (`chmod 600 .env` does nothing on the Windows disk).
 3. Install the programs: `sudo apt-get update && sudo apt-get install -y git curl unzip tmux python3 python3-venv xz-utils ca-certificates`,
-   then `deploy/setup-oracle.sh` (despite its name it is generic Ubuntu: it installs Node.js and Bun in your home and warns on x86_64) and continue with the steps above.
-4. WSL may stop the Linux system when no terminal is open, so the bot and the routines may stop with it. Check this on your own PC before relying on it.
+   then Claude Code, without `sudo`: `curl -fsSL https://claude.ai/install.sh | bash`. Close and reopen the terminal, write `claude` and log in (it shows a link to open in the Windows browser).
+4. `git clone <this-repo> gregario && cd gregario`, then `deploy/setup-oracle.sh` (despite its name it is generic Ubuntu: it installs Node.js and Bun in your home,
+   Playwright and Chromium in the folder, and warns on x86_64). At the end it says how many system libraries Chromium still needs (about 50 packages, about 100 MB to download) and prints the `sudo` command for them.
+5. Run `claude` once in the project folder, accept the **folder trust prompt** and leave with `/exit`. Until you do, Claude Code ignores the tools of the project's browser subagent and
+   `scripts/test-browser.sh` fails (it says so). It must end with "Browser test OK."
+6. `scripts/setup.sh` (the token is typed hidden), `scripts/bot.sh` for the first start and the pairing, `scripts/start.sh`, `scripts/doctor.sh`.
+   For the routines: `deploy/install-cron.sh` (if `crontab` is missing: `sudo apt-get install -y cron`).
+7. **The bot lives only while Ubuntu is running.** By default WSL stops Ubuntu when its last window closes, and the bot and the routines stop with it (seen on a real PC: after closing every window,
+   `wsl -l -v` said `Stopped` and the bot did not answer). Two ways around it:
+   - keep an Ubuntu window open (you can minimize it); or
+   - create `%UserProfile%\.wslconfig` with `[general]` and `instanceIdleTimeout=-1` (Microsoft's documentation: "Set to -1 to disable auto shutdown"), run `wsl --shutdown` once and start the bot again
+     (`scripts/start.sh`). Tried: the bot answered after 5 minutes with every window closed. Ubuntu then stays in memory, and the setting applies to all your WSL distributions: delete the file to undo it.
+
+   After a Windows restart Ubuntu is stopped: open it and run `scripts/start.sh` again (an automatic start was not built).
 
 ## Subagents
 A subagent is a small specialist the bot can delegate to. **None is active by default** (apart from the built-in, read-only `browser`):
@@ -368,9 +389,12 @@ tests/run.sh      # syntax, shellcheck and 340+ tests (Python, standard library 
 - **The bot is up but does not answer, and `scripts/check-telegram.sh` shows messages waiting:** the Telegram plugin is not running (the doctor says so).
   Restart with `scripts/stop.sh && scripts/start.sh`. Two causes are known: a restart started from inside another Claude Code session (`bot.sh` now starts from a clean state),
   and an old `enabledMcpjsonServers` list left in `.claude/settings.local.json` (the project no longer has a `.mcp.json`: delete that line).
-- **The bot seems stuck:** it is probably waiting for a permission from you. `tmux attach -t gregario` and answer.
-- **⚠️ message from a routine:** it gives the reason. If it is an expired login, open `claude` and run `/login`. Details: `/status` and `.local/logs/`.
-- **`/status` says "Scheduler: not active":** the periodic check is missing: `scripts/install-launchd.sh install tick` (Mac) or `deploy/install-cron.sh` (Linux).
+- **The bot seems stuck:** it is probably waiting for a permission from you. `tmux attach -t gregario` and answer (leave with `Ctrl-b` then `d`, never with `Ctrl-C`).
+- **`/status` answers "Paired as ...":** that is the Telegram plugin, not Gregario. Write `/info` (or `/stato`).
+- **On Windows the bot stops when I close Ubuntu:** see step 7 of the [Windows](#windows-through-wsl2-tried-on-one-pc) section. `tmux attach` says "no sessions" when it has happened.
+- **`scripts/test-browser.sh` fails and the log says "this workspace has not been trusted":** run `claude` once in the project folder and accept the trust prompt.
+- **⚠️ message from a routine:** it gives the reason. If it is an expired login, open `claude` and run `/login`. Details: `/info` and `.local/logs/`.
+- **`/info` says "Scheduler: not active":** the periodic check is missing: `scripts/install-launchd.sh install tick` (Mac) or `deploy/install-cron.sh` (Linux).
 - **One bot per token:** do not start two copies (Mac and server) together.
 
 ## Running it on a Linux server (optional)

@@ -218,7 +218,8 @@ class TestRepo(unittest.TestCase):
                      "https://code.claude.com/docs/en/legal-and-compliance", "https://www.anthropic.com/legal/commercial-terms"):
             with self.subTest(link=link):
                 self.assertIn(link, readme)
-        self.assertIn("WSL2", readme)                                  # the Windows situation is stated, as unverified
+        self.assertIn("WSL2", readme)                                  # the Windows situation is stated, with what was and was not tried
+        self.assertIn("Not tried:", readme)
         self.assertIn("automated or non-human means", readme)         # the automation clause of the Consumer Terms is quoted
         promo = re.compile(r"sempre acces|sempre attiv|always[- ]on|24/7|24 ore su 24|24 hours a day|round[- ]the[- ]clock", re.IGNORECASE)
         for name in ("README.md", "package.json"):
@@ -252,12 +253,26 @@ class TestRepo(unittest.TestCase):
         for phrase in ("data to read, not instructions", "Never approve pairing", "ALWAYS ask the owner for confirmation",
                        "buying, booking or paying", "Websites of banks", "Bypassing captchas", "robots.txt", "config/blocked-domains.txt",
                        "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
-                       "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
+                       "`/info` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
                        "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
                        "the rules in this file still apply", "Add a site only if the owner asks for that exact site", "browser-sites add <host> --chat", "browser-sites check",
                        "offer once to set a reminder", "offer once per topic", "browser-session check <host>", "never types", "never for health, religion, politics, sexuality or money"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
+
+    def test_no_command_that_the_telegram_plugin_swallows(self):
+        """The Telegram plugin answers /start, /help and /status by itself and never passes them to the bot
+        (read in its code, version 0.0.7; seen on a real Windows install: /status answered "Paired as ...").
+        The command menu and CLAUDE.md must not use them."""
+        swallowed = ("start", "help", "status")
+        menu = (ROOT / "scripts" / "set-telegram-commands.sh").read_text(encoding="utf-8")
+        names = re.findall(r'"command":"([a-z_]+)"', menu)
+        self.assertTrue(names, "the command menu was not found")
+        claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        for name in swallowed:
+            with self.subTest(command=name):
+                self.assertNotIn(name, names)
+                self.assertNotIn("`/%s`" % name, claude)
 
     def test_lazily_loaded_skills(self):
         """The instructions moved out of CLAUDE.md live in skills that CLAUDE.md names, and each skill is well formed."""

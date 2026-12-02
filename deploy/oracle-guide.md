@@ -85,7 +85,7 @@ tmux attach -t gregario       # to look at it; Ctrl-b then d to detach
 deploy/install-cron.sh                        # the 8 o'clock routine + every-5-minutes check of the routines created from Telegram
 scripts/run-routine.sh morning --dry-run      # try without sending
 scripts/run-routine.sh morning                # real send
-scripts/gregario.sh status                    # (or /status from Telegram) must say "Scheduler: last check ... ago" within 5 minutes
+scripts/gregario.sh status                    # (or /info from Telegram) must say "Scheduler: last check ... ago" within 5 minutes
 ```
 The script warns you if the server is in UTC. If the "8 o'clock" is wrong, the time zone is not set (step 2).
 

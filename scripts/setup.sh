@@ -109,7 +109,7 @@ say "4/6 .env file and bot token"
 if [ ! -f .env ]; then
   act cp .env.example .env
   act chmod 600 .env
-  echo "created .env from the template (mode 600)"
+  [ "$DRY" -eq 1 ] || echo "created .env from the template (mode 600)"   # a dry run creates nothing: it must not say so
 else
   echo "ok: .env already exists"
 fi

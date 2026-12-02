@@ -143,7 +143,8 @@ class TestErrorAlerts(RunRoutineBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("[TELEGRAM] ⚠️ Gregario: the routine 'morning' failed.", result.stdout)
         self.assertIn("Claude login has expired", result.stdout)
-        self.assertIn("/status", result.stdout)
+        self.assertIn("/info", result.stdout)
+        self.assertNotIn("/status", result.stdout)             # the Telegram plugin swallows /status: never point the owner to it
         last = self.runs()[-1]
         self.assertEqual(last["status"], "error")
         self.assertIn("login", last["reason"])

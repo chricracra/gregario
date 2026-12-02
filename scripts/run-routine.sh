@@ -110,7 +110,7 @@ alert_failure() {  # usage: alert_failure "<reason>"
   fi
   if send_telegram "⚠️ Gregario: the routine '$NAME' failed.
 Reason: $reason.
-Write /status to me for details."; then
+Write /info to me for details."; then
     touch "$ALERT_STAMP"
   else
     log "ERROR: cannot send the alert on Telegram"

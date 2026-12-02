@@ -38,7 +38,7 @@ Describe what you are about to do, wait for an explicit "yes", then act. A "yes"
 ## Owner's commands
 When the message is exactly one of these commands (ignore any `@botname` after the word), run the indicated command
 **from the project folder, without `cd`**, and answer with its output as it is, with no comments. The Italian names also work:
-- `/status` (or `/stato`) → `scripts/gregario.sh status`
+- `/info` (or `/stato`) → `scripts/gregario.sh status`
 - `/pause` (or `/pausa`) → `scripts/gregario.sh pause`
 - `/resume` (or `/riprendi`) → `scripts/gregario.sh resume`
 - `/new` (or `/nuovo`) → `scripts/gregario.sh new` (starts a fresh conversation after a few seconds: memory stays, the chat history is lost)

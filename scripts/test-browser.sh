@@ -26,10 +26,32 @@ LOG=".local/logs/test-browser.log"
 
 TOOLS=(mcp__playwright__browser_navigate mcp__playwright__browser_snapshot mcp__playwright__browser_wait_for mcp__playwright__browser_close)
 
+touch "$LOG"
+log_lines_before="$(wc -l <"$LOG" | tr -d ' ')"       # to read only what THIS run added to the log
+out="$(mktemp)"; trap 'rm -f "$out"' EXIT
+
 echo "Starting the browser test (it may take a minute)..."
 # perl alarm = 4-minute limit (macOS has no "timeout")
+code=0
 perl -e 'alarm shift @ARGV; exec @ARGV' 240 "$CLAUDE_BIN" -p "$(cat tests/browser.prompt.md)" \
   --agent browser --setting-sources project,local \
   --allowedTools "${TOOLS[@]}" \
   --permission-prompts none --no-session-persistence \
-  --effort low --model sonnet --output-format text 2>>"$LOG"
+  --effort low --model sonnet --output-format text >"$out" 2>>"$LOG" || code=$?
+cat "$out"
+
+# claude exits with 0 even when the browser tool was not available: judge the result, not only the exit code
+if [ "$code" -ne 0 ]; then
+  echo "The browser test FAILED: claude stopped with exit code $code (see $LOG)." >&2
+  exit 1
+fi
+if ! grep -q 'Example Domain' "$out"; then
+  echo "The browser test FAILED: the page title was not read (see $LOG)." >&2
+  new_log="$(tail -n +"$((log_lines_before + 1))" "$LOG")"        # captured first: never `command | grep -q` under pipefail
+  if grep -q 'has not been trusted' <<<"$new_log"; then
+    echo "Probable cause: Claude Code does not trust this folder yet, so it ignores the tools of the browser subagent." >&2
+    echo "Run 'claude' once in $ROOT, accept the folder trust prompt, leave with /exit and try again." >&2
+  fi
+  exit 1
+fi
+echo "Browser test OK."
