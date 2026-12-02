@@ -1418,12 +1418,70 @@ class TestBrowserSites(Base):
         self.assertEqual(self.run_cmd("browser-sites", "check", "portal.example.edu")[1].strip(), "no")
         self.assertFalse(self.sites_file().exists())
 
-    def test_the_bot_cannot_add_a_site(self):
-        """Without a terminal (the bot's shell has none) adding is refused, whatever is typed."""
+    def test_without_a_terminal_and_without_the_chat_flag_nothing_is_added(self):
+        """Without a terminal (the bot's shell has none) adding is refused, whatever is typed, unless it is the explicit chat path."""
         rc, _, err = self.run_cmd("browser-sites", "add", "portal.example.edu", stdin="portal.example.edu\n")
         self.assertEqual(rc, 2)
-        self.assertIn("by the owner, in a terminal", err)
+        self.assertIn("run it in a terminal, or ask in the chat", err)
+        self.assertIn("Allow button", err)
         self.assertFalse(self.sites_file().exists())
+
+    def chat_add(self, host):
+        return self.run_cmd("browser-sites", "add", host, "--chat", stdin="")
+
+    def test_adding_from_the_chat(self):
+        rc, out, err = self.chat_add("https://portal.example.edu/some/page")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("from the chat, confirmed with Allow", out)
+        self.assertIn("Only the robots.txt step is skipped, only for this exact site", out)
+        self.assertIn("no login, no forms, no captcha", out)
+        self.assertIn("browser-sites remove portal.example.edu", out)
+        self.assertEqual(self.sites_file().read_text(encoding="utf-8"), "portal.example.edu\n")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "portal.example.edu")[1].strip(), "yes")
+        log = (self.root / ".local" / "logs" / "browser-sites.log").read_text(encoding="utf-8")
+        self.assertIn("added portal.example.edu from the chat (confirmed with the Allow button)", log)       # the source is on record
+
+    def test_the_chat_path_refuses_what_the_terminal_refuses(self):
+        shutil.copy(ROOT / "playwright-mcp.config.json", self.root / "playwright-mcp.config.json")
+        for host, expected in (("www.linkedin.com", "block list"), ("10.0.0.5", "addresses of computers"), ("printer.local", "local names"),
+                               ("www.paypal.com", "never allowed"), ("mybank.example.org", "never allowed"), ("not a host", "not a valid site name")):
+            with self.subTest(host=host):
+                rc, _, err = self.chat_add(host)
+                self.assertEqual(rc, 2)
+                self.assertIn(expected, err)
+        self.assertFalse(self.sites_file().exists())
+
+    def test_at_most_three_sites_a_day_from_the_chat(self):
+        os.environ["GREGARIO_NOW"] = "2026-12-02T10:00:00"
+        for n in range(3):
+            self.assertEqual(self.chat_add("site%d.example.org" % n)[0], 0)
+        self.assertEqual(self.chat_add("portal.example.edu")[0:1], (2,))
+        self.assertIn("3 sites were already added from the chat today", self.chat_add("portal.example.edu")[2])
+        self.assertEqual(self.chat_add("site0.example.org")[0], 0)                       # one that is already there costs nothing
+        self.assertNotIn("portal.example.edu", self.sites_file().read_text(encoding="utf-8"))
+        os.environ["GREGARIO_NOW"] = "2026-12-03T10:00:00"                                 # the next day
+        self.assertEqual(self.chat_add("portal.example.edu")[0], 0)
+
+    def test_the_terminal_has_no_daily_limit_and_the_chat_flag_does_not_skip_retyping(self):
+        os.environ["GREGARIO_NOW"] = "2026-12-02T10:00:00"
+        for n in range(3):
+            self.chat_add("site%d.example.org" % n)
+        rc, _, err = self.run_in_terminal("browser-sites", "add", "portal.example.edu", "--chat", typed="something-else.org")     # in a terminal --chat changes nothing
+        self.assertEqual(rc, 2)
+        self.assertIn("did not match", err)
+        rc, out, err = self.run_in_terminal("browser-sites", "add", "portal.example.edu", typed="portal.example.edu")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("portal.example.edu", self.sites_file().read_text(encoding="utf-8"))
+
+    def test_the_list_has_a_maximum(self):
+        self.sites_file().parent.mkdir(parents=True, exist_ok=True)
+        self.sites_file().write_text("".join("site%d.example.org\n" % n for n in range(self.g.BROWSER_SITES_MAX)), encoding="utf-8")
+        rc, _, err = self.chat_add("portal.example.edu")
+        self.assertEqual(rc, 2)
+        self.assertIn("the maximum", err)
+        rc, _, err = self.run_in_terminal("browser-sites", "add", "portal.example.edu", typed="portal.example.edu")
+        self.assertEqual(rc, 2)
+        self.assertIn("the maximum", err)
 
     def test_the_owner_adds_a_site_in_a_terminal_by_retyping_it(self):
         rc, out, err = self.run_in_terminal("browser-sites", "add", "https://portal.example.edu/some/page?x=1", typed="portal.example.edu")

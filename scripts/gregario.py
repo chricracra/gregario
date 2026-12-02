@@ -1761,8 +1761,25 @@ def cmd_agent(args) -> int:
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
 
+BROWSER_SITES_MAX = 20                         # sites on the list
+CHAT_ADDS_PER_DAY = 3                          # sites that can be added from the chat in one day (a terminal has no such limit)
+
+
 def browser_sites_path() -> Path:
     return local_dir() / "browser-sites.txt"
+
+
+def browser_sites_log(text: str) -> None:
+    with reset_log_path().with_name("browser-sites.log").open("a", encoding="utf-8") as log:
+        log.write("%s %s\n" % (now().isoformat(timespec="seconds"), text))
+
+
+def chat_adds_today() -> int:
+    try:
+        data = json.loads((state_dir() / "browser-sites-chat.json").read_text(encoding="utf-8"))
+        return int(data["count"]) if data.get("day") == now().date().isoformat() else 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
 
 
 def normalize_host(text: str):
@@ -1813,8 +1830,7 @@ def cmd_browser_sites(args) -> int:
     if action == "check":
         allowed = bool(host) and host in hosts and host_problem(host) is None             # exact host only
         if allowed:
-            with reset_log_path().with_name("browser-sites.log").open("a", encoding="utf-8") as log:
-                log.write("%s robots.txt exception used for %s\n" % (now().isoformat(timespec="seconds"), host))
+            browser_sites_log("robots.txt exception used for %s" % host)
         print("yes" if allowed else "no")
         return 0
     if action == "remove":
@@ -1825,17 +1841,33 @@ def cmd_browser_sites(args) -> int:
         print("Removed %s: robots.txt is respected there again." % host)
         return 0
     # add
-    problem = host_problem(host)
+    problem = session_host_problem(host)                  # blocked sites, IP addresses, local names, banks and payments: never
     if problem:
         print("Not added: %s." % problem, file=sys.stderr)
         return 2
     if host in hosts:
         print("%s is already on the list." % host)
         return 0
-    if not sys.stdin.isatty():
-        print("Not added: this has to be done by the owner, in a terminal (the bot cannot add sites). "
-              "Run scripts/gregario.sh browser-sites add %s there." % host, file=sys.stderr)
+    if len(hosts) >= BROWSER_SITES_MAX:
+        print("Not added: the list already has %d sites (the maximum). Remove one first." % len(hosts), file=sys.stderr)
         return 2
+    if not sys.stdin.isatty():
+        if not args.chat:
+            print("Not added: run it in a terminal, or ask in the chat: the bot then runs 'browser-sites add %s --chat' and you confirm with the Allow button." % host,
+                  file=sys.stderr)
+            return 2
+        # From the chat: the confirmation is the Allow button on Telegram (this command is never pre-approved: the doctor checks it) after the bot explained the risks.
+        if chat_adds_today() >= CHAT_ADDS_PER_DAY:
+            print("Not added: %d sites were already added from the chat today (the maximum). Use a terminal, or try again tomorrow." % CHAT_ADDS_PER_DAY, file=sys.stderr)
+            return 2
+        browser_sites_path().parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(browser_sites_path(), "\n".join(hosts + [host]) + "\n")
+        atomic_write(state_dir() / "browser-sites-chat.json", json.dumps({"day": now().date().isoformat(), "count": chat_adds_today() + 1}))
+        browser_sites_log("added %s from the chat (confirmed with the Allow button)" % host)
+        print("Added %s (from the chat, confirmed with Allow). Only the robots.txt step is skipped, only for this exact site: the site's terms and your account's rules "
+              "still apply to you and the risk is yours; no login, no forms, no captcha, and the browser does not pretend to be a person. "
+              "Remove it any time with 'browser-sites remove %s'." % (host, host))
+        return 0
     print("You are about to let Gregario's browser read %s even though its robots.txt asks programs not to." % host)
     print("The site's own rules and your account's terms still apply to you, and the risk is yours.")
     print("It only skips robots.txt: no login, no forms, no captcha tricks, and the bot still does not pretend to be a person.")
@@ -2420,6 +2452,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("browser-sites", help="sites where the owner lets the browser skip robots.txt (list, check, add, remove)")
     p.add_argument("action", choices=["list", "check", "add", "remove"])
     p.add_argument("host", nargs="?", default="")
+    p.add_argument("--chat", action="store_true", help="used by the bot: add from the chat (needs the Allow button; a terminal ignores it and asks you to retype the name)")
     p.set_defaults(func=cmd_browser_sites)
     p = sub.add_parser("browser-session", help="sites where the owner logged in by hand and the browser reuses the session (list, check, login, remove, refresh, verify)")
     p.add_argument("action", choices=["list", "check", "login", "remove", "refresh", "verify"])

@@ -8,6 +8,7 @@ GREGARIO_DOCTOR_OFFLINE=1 skips network calls, GREGARIO_NOW fixes the time (ISO 
 """
 import argparse
 import datetime as dt
+import fnmatch
 import json
 import os
 import platform
@@ -264,6 +265,19 @@ def check_plugin_and_access(r: Report) -> None:
         r.add("warn", "the bot is enabled in %d groups" % len(access["groups"]), "they are not needed for personal use: /telegram:access group rm <id>")
 
 
+ALWAYS_ASK = ("Bash(scripts/gregario.sh browser-sites add *)", "Bash(scripts/gregario.sh browser-session login *)")
+SENSITIVE_COMMANDS = ("scripts/gregario.sh browser-sites add example.org --chat", "scripts/gregario.sh browser-session login example.org")
+
+
+def rule_covers(rule: str, command: str) -> bool:
+    """Whether a pre-approval like Bash(scripts/gregario.sh *) would let this command run without asking."""
+    if rule in ("Bash", "Bash(*)", "*"):
+        return True
+    if not (rule.startswith("Bash(") and rule.endswith(")")):
+        return False
+    return fnmatch.fnmatchcase(command, rule[5:-1].replace(":*", " *"))
+
+
 def check_permissions(r: Report) -> None:
     r.section("Permissions and security")
     settings, error = load_json(ROOT / ".claude" / "settings.json")
@@ -278,6 +292,9 @@ def check_permissions(r: Report) -> None:
         r.add("fail", "protections are missing in the project permissions: %s" % ", ".join(missing), "restore .claude/settings.json from the repository")
     else:
         r.add("ok", "basic protections present (.env, browser code execution, Gmail and Google connectors)")
+    missing_ask = [n for n in ALWAYS_ASK if n not in perms.get("ask", [])]
+    if missing_ask:
+        r.add("fail", "the project no longer makes these commands always ask: %s" % ", ".join(missing_ask), "restore .claude/settings.json from the repository")
     if allow == ["mcp__plugin_telegram_telegram__reply"]:
         r.add("ok", "the repository pre-approves only the reply on Telegram")
     else:
@@ -296,6 +313,9 @@ def check_permissions(r: Report) -> None:
         for rule in (data.get("permissions", {}) or {}).get("allow", []):
             if rule in ("*", "Bash", "Bash(*)", "Edit", "Write"):
                 r.add("fail", "permission too broad in the %s file: %s" % (label, rule), "pre-approve only precise, read-only commands")
+            elif any(rule_covers(rule, command) for command in SENSITIVE_COMMANDS):
+                r.add("fail", "the %s file pre-approves a command that must always ask (it adds a site to the robots.txt list or saves a login): %s" % (label, rule),
+                      "remove that rule: the Allow button on Telegram is the confirmation")
     bot = ROOT / "scripts" / "bot.sh"
     lib = ROOT / "scripts" / "lib-env.sh"       # the flags of the bot are built here
     bot_text = bot.read_text(encoding="utf-8") if bot.exists() else ""

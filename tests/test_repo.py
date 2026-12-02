@@ -155,6 +155,16 @@ class TestRepo(unittest.TestCase):
         self.assertIn("you do not apply", text)
         self.assertIn("blocked_domains", text)
 
+    def test_sensitive_commands_always_ask_and_the_list_is_not_written_directly(self):
+        perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+        for rule in ("Bash(scripts/gregario.sh browser-sites add *)", "Bash(scripts/gregario.sh browser-session login *)"):
+            self.assertIn(rule, perms["ask"])
+        for rule in ("Edit(./.local/browser-sites.txt)", "Write(./.local/browser-sites.txt)"):
+            self.assertIn(rule, perms["deny"])
+        fluid = (ROOT / ".claude" / "settings.fluid.example.json").read_text(encoding="utf-8")
+        self.assertNotIn("browser-sites add", fluid)                              # the example profile must not approve it in advance
+        self.assertNotIn("scripts/gregario.sh *", fluid)
+
     def test_saved_logins_never_go_to_git_and_are_wiped(self):
         """The cookies, the generated session subagent and the owner's list of logins stay local and are deleted by wipe-data.sh."""
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
@@ -244,7 +254,7 @@ class TestRepo(unittest.TestCase):
                        "Reading, printing or sending secrets", "A \"yes\" is valid for that single action", "single action",
                        "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
                        "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
-                       "the rules in this file still apply", "Never add sites to that list yourself", "browser-sites check",
+                       "the rules in this file still apply", "Add a site only if the owner asks for that exact site", "browser-sites add <host> --chat", "browser-sites check",
                        "offer once to set a reminder", "offer once per topic", "browser-session check <host>", "never types", "never for health, religion, politics, sexuality or money"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

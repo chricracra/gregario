@@ -169,6 +169,28 @@ class TestDoctor(DoctorBase):
         self.write_json(self.root / ".claude/settings.local.json", {"permissions": {"allow": ["Bash"]}})
         self.assertProblem(self.doctor(), "permission too broad in the local file: Bash")
 
+    def test_a_pre_approval_that_skips_the_allow_button_for_the_sensitive_commands(self):
+        """Adding a site to the robots.txt list from the chat is confirmed by the Allow button: no rule may approve it in advance."""
+        for rule in ("Bash(scripts/gregario.sh *)", "Bash(scripts/gregario.sh browser-sites add *)", "Bash(scripts/gregario.sh browser-session login:*)", "Bash(scripts/gregario.sh browser-sites *)"):
+            with self.subTest(rule=rule):
+                self.write_json(self.root / ".claude/settings.local.json", {"permissions": {"allow": ["Bash(date)", rule]}})
+                self.assertProblem(self.doctor(), "pre-approves a command that must always ask")
+
+    def test_precise_read_only_approvals_are_fine(self):
+        self.write_json(self.root / ".claude/settings.local.json", {"permissions": {"allow": [
+            "Bash(scripts/gregario.sh browser-sites check *)", "Bash(scripts/gregario.sh browser-sites list)", "Bash(scripts/gregario.sh browser-session check *)",
+            "Bash(scripts/gregario.sh status)"]}})
+        result = self.doctor()
+        self.assertNotIn("must always ask", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_the_always_ask_rules_must_stay_in_the_project(self):
+        path = self.root / ".claude" / "settings.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["permissions"]["ask"] = [r for r in data["permissions"]["ask"] if "browser-sites add" not in r]
+        self.write_json(path, data)
+        self.assertProblem(self.doctor(), "no longer makes these commands always ask")
+
     def write_agent(self, name, tools="WebSearch, Read", extra=""):
         """The same header the program writes (including background: false)."""
         (self.root / ".claude" / "agents" / ("%s.md" % name)).write_text(

@@ -10,6 +10,8 @@
       "Read(./.env)",
       "Edit(./.env)",
       "Write(./.env)",
+      "Edit(./.local/browser-sites.txt)",
+      "Write(./.local/browser-sites.txt)",
       "Write(./.local/browser-sessions/**)",
       "Edit(./.local/browser-sessions/**)",
       "Read(./.local/browser-sessions/**)",
@@ -85,7 +87,9 @@
       "Edit(./scripts/**)",
       "Write(./scripts/**)",
       "Edit(./routines/**)",
-      "Write(./routines/**)"
+      "Write(./routines/**)",
+      "Bash(scripts/gregario.sh browser-sites add *)",
+      "Bash(scripts/gregario.sh browser-session login *)"
     ]
   }
 }

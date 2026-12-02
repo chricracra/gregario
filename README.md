@@ -164,7 +164,7 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Stop it | `scripts/stop.sh` |
 | Status, pause, resume | `scripts/gregario.sh status` / `pause` / `resume` |
 | Routines | `scripts/gregario.sh routines list` / `show <name>` / `add` / `edit` / `remove` / `enable` / `disable` |
-| Sites where you let the browser skip `robots.txt` (`add` and `remove`: terminal only) | `scripts/gregario.sh browser-sites list` / `check <site>` / `add <site>` / `remove <site>` |
+| Sites where you let the browser skip `robots.txt` (`add`: from the chat with Allow, or in a terminal) | `scripts/gregario.sh browser-sites list` / `check <site>` / `add <site>` / `remove <site>` |
 | Sites where you logged in by hand, for the bot to read (`login`: terminal only, on the computer with a screen) | `scripts/gregario.sh browser-session list` / `check <site>` / `login <site>` / `remove <site>` / `refresh` / `verify` (`refresh` rebuilds the generated files, the doctor tells you when; `verify` checks them) |
 | Try the browser on a public page | `scripts/test-browser.sh` |
 | Preview a routine without saving it | `scripts/gregario.sh routines preview <name> <same options as add>` |
@@ -305,8 +305,11 @@ the good-morning routine on `haiku`, and reminders with a fixed text that no lon
   logs in by itself (the only way to a site with a login is a session you made by hand, see below).
 - It **never applies** for anything and sends nothing to anyone on your behalf.
 - **Your own exception for `robots.txt`.** If a site's `robots.txt` asks programs not to read it, the bot refuses. You can make an exception for one
-  exact site (not its subdomains, never a site on the block list, never an IP address): in a **terminal**, `scripts/gregario.sh browser-sites add <site>`
-  (you retype the name to confirm; the bot cannot do it, and every use is logged in `.local/logs/browser-sites.log`). Remove it with `browser-sites remove`.
+  exact site (not its subdomains, never a site on the block list, never an IP address, never a bank or payment site), in two ways:
+  **in the chat** (ask for that exact site: the bot explains the risks, runs `browser-sites add <site> --chat` and **you confirm with the Allow button**;
+  at most 3 sites a day from the chat and 20 on the list; the command is never pre-approved: the project makes it always ask and the doctor checks your local file),
+  or **in a terminal** (`scripts/gregario.sh browser-sites add <site>`, you retype the name to confirm). Every addition (it says if it came from the chat) and every use is
+  logged in `.local/logs/browser-sites.log`. Remove a site with `browser-sites remove`. A saved **login** is different: only you, in a terminal, never from the chat.
   The exception skips only the `robots.txt` step: the site's own terms and your account's rules still apply to you and the risk is yours; login, forms and
   captchas stay forbidden, and the browser does **not** pretend to be a person (no spoofed identity, no anti-detection tricks). It applies when you ask the
   bot in chat, and to browser routines for the sites they list.
