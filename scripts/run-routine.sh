@@ -29,9 +29,10 @@ if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
 fi
 # Routines created from Telegram: .local/routines/<name>.json. System routines: routines/<name>.prompt.md
 DYNAMIC=0; PROMPT_FILE="routines/$NAME.prompt.md"
+NOTICE=0; [ "$NAME" = "session-expiry" ] && NOTICE=1       # reserved: the heads-up about saved logins that are getting old (no routine file, no Claude)
 if [ -f "$ROOT/.local/routines/$NAME.json" ]; then
   DYNAMIC=1
-elif [ ! -f "$PROMPT_FILE" ]; then
+elif [ "$NOTICE" -eq 0 ] && [ ! -f "$PROMPT_FILE" ]; then
   echo "Routine $NAME not found" >&2; exit 2
 fi
 
@@ -115,6 +116,22 @@ Write /status to me for details."; then
     log "ERROR: cannot send the alert on Telegram"
   fi
 }
+
+if [ "$NOTICE" -eq 1 ]; then
+  # Only site names and ages go into the message. A login counts as "told" only after the message was really sent.
+  hosts="$("$GREG" session-warning hosts)"
+  [ -n "$hosts" ] || exit 0
+  language="$(read_env_var GREGARIO_LANGUAGE || true)"
+  # shellcheck disable=SC2086  # $hosts: validated site names separated by spaces
+  notice_text="$("$GREG" session-warning text $hosts --language="$language")"       # the sites first: older Pythons need that order
+  if [ "$DRY" -eq 1 ]; then printf '%s\n' "$notice_text"; exit 0; fi
+  if send_telegram "$notice_text"; then
+    # shellcheck disable=SC2086
+    "$GREG" session-warning "done" $hosts
+    log "login expiry notice sent"; exit 0
+  fi
+  log "ERROR: cannot send the login expiry notice"; record error "Telegram: the login expiry notice could not be sent"; exit 1
+fi
 
 if [ "$MISSED" -eq 1 ]; then
   if send_telegram "$("$GREG" routine-meta "$NAME" missed-text)"; then log "missed reminder sent"; record skipped "missed reminder sent"; exit 0; fi

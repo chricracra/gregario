@@ -168,6 +168,13 @@ class TestRepo(unittest.TestCase):
         for dangerous in ("browser-session login", "browser-session remove", "browser-session refresh"):
             self.assertNotIn(dangerous, fluid)                                  # only the read-only commands are pre-approved
 
+    def test_the_login_expiry_notice_is_documented_and_reserved(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("A heads-up before it gets old", readme)
+        self.assertIn("the login cannot be started from Telegram", readme)
+        script = (ROOT / "scripts" / "run-routine.sh").read_text(encoding="utf-8")
+        self.assertIn('"$NAME" = "session-expiry"', script)
+
     def test_login_script_needs_a_terminal_and_saves_only_on_enter(self):
         text = (ROOT / "scripts" / "browser-login.mjs").read_text(encoding="utf-8")
         self.assertIn("process.stdin.isTTY", text)

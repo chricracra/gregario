@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -194,6 +195,69 @@ class TestErrorAlerts(RunRoutineBase):
         self.failing("error with token 123456789:" + "B" * 35)
         raw = (self.root / ".local" / "state" / "runs.jsonl").read_text(encoding="utf-8")
         self.assertNotIn("B" * 35, raw)
+
+
+class TestSessionExpiryNotice(RunRoutineBase):
+    """run-routine.sh session-expiry: the heads-up about old saved logins. No Claude, only site names and ages, told once per login."""
+    CODE = ("import sys, json\nsys.path.insert(0, %r)\nimport gregario as g\nd = g.sessions_path(); d.mkdir(parents=True, exist_ok=True)\n"
+            "host = 'portal.example.edu'\n"
+            "g.write_private(g.session_state_file(host), json.dumps({'cookies': [{'name': 'sid', 'value': 'v', 'domain': host, 'path': '/', 'expires': -1}], 'origins': []}))\n"
+            "g.write_private(d / 'sites.json', json.dumps({'sites': {host: {'logged_in': '2026-11-20T10:00:00', 'cookies': 1}}}))\n"
+            "g.rebuild_sessions()\n")
+    NOW = "2026-12-01T12:00:00"
+
+    def setUp(self):
+        super().setUp()
+        env = dict(os.environ, GREGARIO_ROOT=str(self.root), GREGARIO_NOW=self.NOW)
+        subprocess.run([sys.executable, "-c", self.CODE % str(self.root / "scripts")], env=env, check=True)
+
+    def notice(self, *flags, **extra):
+        return self.run_routine("session-expiry", *flags, CLAUDE_BIN="/nonexistent/path/claude", GREGARIO_NOW=self.NOW, **extra)   # claude is never called
+
+    def warned(self):
+        return bool(json.loads((self.root / ".local" / "browser-sessions" / "sites.json").read_text(encoding="utf-8"))["sites"]["portal.example.edu"].get("warned"))
+
+    def test_sends_the_notice_once_and_marks_it(self):
+        result = self.notice()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[TELEGRAM] 🔐 A login you saved is getting old", result.stdout)
+        self.assertIn("• portal.example.edu - 11 days old", result.stdout)
+        self.assertIn("browser-session login <site>", result.stdout)
+        self.assertTrue(self.warned())
+        again = self.notice()
+        self.assertEqual(again.returncode, 0)
+        self.assertEqual(again.stdout, "")                                        # nothing left to tell
+        self.assertIsNone(self.claude_args())
+
+    def test_in_the_owners_language(self):
+        (self.root / ".env").write_text("TELEGRAM_BOT_TOKEN=1:x\nTELEGRAM_CHAT_ID=1\nGREGARIO_LANGUAGE=Italian\n", encoding="utf-8")
+        out = self.notice().stdout
+        self.assertIn("Un login che hai salvato sta diventando vecchio", out)
+        self.assertIn("• portal.example.edu - 11 giorni", out)
+
+    def test_dry_run_prints_and_marks_nothing(self):
+        result = self.notice("--dry-run")
+        self.assertIn("portal.example.edu - 11 days old", result.stdout)
+        self.assertNotIn("[TELEGRAM]", result.stdout)
+        self.assertFalse(self.warned())
+
+    def test_a_failed_send_does_not_mark_it_and_is_recorded(self):
+        fakebin = self.root / "fakebin"
+        fakebin.mkdir()
+        (fakebin / "curl").write_text('#!/bin/sh\ncat >/dev/null\necho \'{"ok": false, "description": "fake failure"}\'\n', encoding="utf-8")   # no real network call
+        (fakebin / "curl").chmod(0o755)
+        (self.root / ".env").write_text("TELEGRAM_BOT_TOKEN=1:x\nTELEGRAM_CHAT_ID=1\n", encoding="utf-8")
+        result = self.notice(GREGARIO_SEND_STDOUT="", GREGARIO_PATH_EXACT="1", PATH="%s:/usr/bin:/bin" % fakebin)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.warned())                                           # it will be tried again later
+        self.assertEqual(self.runs()[-1]["status"], "error")
+
+    def test_paused_means_silence(self):
+        self.gregario("pause")
+        result = self.notice()
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("[TELEGRAM]", result.stdout)
+        self.assertFalse(self.warned())
 
 
 class TestRoutineFromTelegram(RunRoutineBase):

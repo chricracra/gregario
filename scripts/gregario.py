@@ -1051,7 +1051,7 @@ def validate_routine_fields(ident, schedule, description, tools, prompt, model=N
     """Returns (routine, error). With `message` the routine is a fixed message: no prompt, no tools, no model."""
     if not ROUTINE_ID_RE.match(ident or ""):
         return None, "Invalid name: use lowercase letters, numbers and hyphens (2-31 characters), for example part-time-jobs."
-    if ident in SYSTEM_ROUTINES:
+    if ident in SYSTEM_ROUTINES or ident == NOTICE_ROUTINE_ID:
         return None, "The name '%s' is reserved for a system routine." % ident
     try:
         parsed = parse_schedule(schedule)
@@ -1856,6 +1856,16 @@ SESSION_AGENT = "browser-session"
 SESSION_STALE_DAYS = 14                       # after this the login may well have expired (it depends on the site)
 SESSION_BANK_WORDS = ("bank", "banca", "banco", "paypal", "stripe", "wallet", "postepay", "revolut", "satispay")
 SESSION_STATE_REL = "./.local/%s/state.json" % SESSION_DIR_NAME
+SESSION_WARN_DAYS = 10                        # one heads-up per login when it is this old (before the 14 days of "may have expired")
+SESSION_WARN_HOURS = (9, 21)                  # only between 09:00 and 20:59: never a message at night
+SESSION_WARN_RETRY = dt.timedelta(minutes=60)  # if sending fails, try again at most once an hour
+NOTICE_ROUTINE_ID = "session-expiry"          # reserved name: run-routine.sh sends the heads-up with it (no Claude call)
+SESSION_WARN_TEXT = {
+    "en": ("🔐 A login you saved is getting old and may expire soon (it depends on the site):", "%s - %d days old",
+           "When you are at your computer, log in again with: scripts/gregario.sh browser-session login <site>. I never do it for you."),
+    "it": ("🔐 Un login che hai salvato sta diventando vecchio e potrebbe scadere presto (dipende dal sito):", "%s - %d giorni",
+           "Quando sei al computer rifallo con: scripts/gregario.sh browser-session login <sito>. Io non lo faccio mai al posto tuo."),
+}
 
 
 def sessions_path() -> Path:
@@ -2169,6 +2179,63 @@ def cmd_browser_session(args) -> int:
     return 0
 
 
+def sessions_to_warn(moment=None) -> list:
+    """[(host, days old)] for the logins that are old enough for a heads-up and were not warned about yet."""
+    moment = moment or now()
+    due = []
+    for host, info in sorted(load_sessions().items()):
+        if info.get("warned"):
+            continue
+        try:
+            days = (moment - dt.datetime.fromisoformat(info.get("logged_in", ""))).days
+        except (TypeError, ValueError):
+            continue
+        if days >= SESSION_WARN_DAYS:
+            due.append((host, days))
+    return due
+
+
+def cmd_session_warning(args) -> int:
+    """(internal) used by run-routine.sh for the login expiry heads-up: hosts | text | done."""
+    sites = load_sessions()
+    if args.action == "hosts":
+        print(" ".join(host for host, _ in sessions_to_warn()))
+        return 0
+    hosts = [h for h in (normalize_host(x) for x in args.hosts) if h in sites]
+    if args.action == "text":
+        head, line, tail = SESSION_WARN_TEXT["it" if (args.language or "").lower().startswith("ital") else "en"]
+        rows = []
+        for host in hosts:
+            try:
+                days = (now() - dt.datetime.fromisoformat(sites[host].get("logged_in", ""))).days
+            except (TypeError, ValueError):
+                days = SESSION_WARN_DAYS
+            rows.append("• " + line % (host, days))
+        print("\n".join([head] + rows + ["", tail]))
+        return 0
+    for host in hosts:                                    # done: the owner was told, never again for this login
+        sites[host]["warned"] = now().isoformat(timespec="seconds")
+    write_private(sessions_path() / "sites.json", json.dumps({"sites": sites}, indent=1))
+    return 0
+
+
+def check_session_expiry(moment: dt.datetime, paused: bool) -> None:
+    """Called by every scheduler check: at most one message per login, in daytime, never while paused, not more than once an hour if sending fails."""
+    first, last = SESSION_WARN_HOURS
+    if paused or not first <= moment.hour < last or not sessions_to_warn(moment):
+        return
+    stamp = state_dir() / "session-expiry.json"
+    try:
+        last_try = dt.datetime.fromisoformat(json.loads(stamp.read_text(encoding="utf-8"))["last_try"])
+    except (OSError, ValueError, KeyError, TypeError):
+        last_try = None
+    if last_try and moment - last_try < SESSION_WARN_RETRY:
+        return
+    atomic_write(stamp, json.dumps({"last_try": moment.isoformat(timespec="seconds")}))
+    print("login expiry notice: starting")
+    print("login expiry notice: %s" % run_routine_process(NOTICE_ROUTINE_ID))
+
+
 # ---------------------------------------------------------------- scheduler (one check every 5 minutes)
 
 def is_due(routine: dict, moment: dt.datetime):
@@ -2282,6 +2349,7 @@ def cmd_tick(_args) -> int:
             continue
         print("%s: starting (scheduled for %s)" % (routine["id"], fmt(due)))
         print("%s: %s" % (routine["id"], run_routine_process(routine["id"])))
+    check_session_expiry(moment, paused)
     reason = auto_reset_reason(moment)
     if reason and bot_running():
         print("bot: new conversation (%s): %s" % (reason, restart_bot(0, reason)))
@@ -2357,6 +2425,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["list", "check", "login", "remove", "refresh", "verify"])
     p.add_argument("host", nargs="?", default="")
     p.set_defaults(func=cmd_browser_session)
+    p = sub.add_parser("session-warning", help="(internal) the heads-up about saved logins that are getting old: hosts | text <hosts> [--language L] | done <hosts> (sites BEFORE options)")
+    p.add_argument("action", choices=["hosts", "text", "done"])
+    p.add_argument("hosts", nargs="*")
+    p.add_argument("--language", default="")
+    p.set_defaults(func=cmd_session_warning)
     p = sub.add_parser("dedupe-links", help="(internal) removes lines whose links this routine already sent")
     p.add_argument("id")
     p.add_argument("--language", default="")

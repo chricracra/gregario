@@ -323,6 +323,9 @@ For a page behind a login (for example your university's lessons page) you log i
 3. The bot then reads that site with the `browser-session` subagent (the same four read-only tools: no clicking, no typing, no forms), in chat and in
    browser routines that list the site (`--browser --sites <site>`). Each run has its own isolated browser, so chat and routines never block each other.
    If the session has expired the page shows a login: the bot stops, says so, and you log in again. `browser-session list` flags logins older than 14 days.
+4. **A heads-up before it gets old.** When a saved login is 10 days old, the scheduler sends you **one message** on Telegram (only the site name and its age, between
+   09:00 and 20:59, never while paused, once per login; if sending fails it tries again at most once an hour). Claude is not called. Log in again when you are at your computer;
+   a new login starts the count again. To renew from far away, use SSH or your computer's screen sharing yourself: the login cannot be started from Telegram.
 
 What you should know, honestly:
 - **The cookies are worth as much as a password.** Whoever can read that folder uses your session. Keep the disk encrypted (FileVault, LUKS) and do not

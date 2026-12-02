@@ -1135,6 +1135,16 @@ class TestBrowserSession(Base):
         self.assertFalse(self.agent_file().exists())
         self.assertFalse((self.sessions() / "login-raw.json").exists())
 
+    def test_a_new_login_starts_the_expiry_count_again(self):
+        self.make_session(logged_in="2026-11-01T10:00:00")
+        sites = self.g.load_sessions()
+        sites[self.HOST]["warned"] = "2026-11-12T12:00:00"
+        self.g.write_private(self.sessions() / "sites.json", json.dumps({"sites": sites}))
+        self.assertEqual(self.login()[0], 0)
+        entry = self.g.load_sessions()[self.HOST]
+        self.assertNotIn("warned", entry)
+        self.assertEqual(self.g.sessions_to_warn(), [])                                    # logged in today: nothing to warn about
+
     def test_a_failing_window_saves_nothing(self):
         rc, _, err = self.login(state=False, STUB_EXIT="1")
         self.assertEqual(rc, 1)
@@ -1274,6 +1284,111 @@ class TestBrowserSession(Base):
         self.assertNotIn("--storage-state", args)
         self.assertEqual(args[args.index("--allowed-origins") + 1], "https://%s;http://%s" % (self.HOST, self.HOST))
         self.assertNotIn("already logged in", self.run_cmd("routine-meta", "lessons", "prompt")[1])
+
+
+class TestSessionExpiryNotice(Base):
+    """One heads-up per saved login when it is 10 days old: daytime only, never while paused, retried at most once an hour, no Claude call."""
+    HOST = "portal.example.edu"
+
+    def setUp(self):
+        super().setUp()
+        self.calls = self.root / "calls.txt"
+        stub = self.root / "stub.sh"
+        stub.write_text('#!/bin/sh\necho "$*" >> "%s"\nexit 0\n' % self.calls, encoding="utf-8")
+        stub.chmod(0o755)
+        os.environ["GREGARIO_RUN_CMD"] = str(stub)
+
+    def made_calls(self):
+        return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
+
+    def save(self, host=None, logged_in="2026-11-20T10:00:00", **extra):
+        host = host or self.HOST
+        base = self.root / ".local" / "browser-sessions"
+        base.mkdir(parents=True, exist_ok=True)
+        os.chmod(base, 0o700)
+        self.g.write_private(self.g.session_state_file(host), json.dumps({"cookies": [{"name": "sid", "value": "v", "domain": host, "path": "/", "expires": -1}], "origins": []}))
+        sites = self.g.load_sessions()
+        sites[host] = dict({"logged_in": logged_in, "cookies": 1}, **extra)
+        self.g.write_private(base / "sites.json", json.dumps({"sites": sites}))
+        self.g.rebuild_sessions()
+
+    def tick_at(self, iso):
+        os.environ["GREGARIO_NOW"] = iso
+        return self.run_cmd("tick")[1]
+
+    def test_ten_days_is_the_threshold(self):
+        self.save("a.example.edu", logged_in="2026-11-21T10:00:00")          # exactly 10 days before the test clock (2026-12-01 10:00)
+        self.save("b.example.edu", logged_in="2026-11-22T10:00:00")          # 9 days
+        self.assertEqual(self.g.sessions_to_warn(), [("a.example.edu", 10)])
+
+    def test_a_login_already_warned_about_is_left_alone(self):
+        self.save(warned="2026-11-30T12:00:00")
+        self.assertEqual(self.g.sessions_to_warn(), [])
+
+    def test_the_daily_check_sends_one_notice_in_daytime(self):
+        self.save()
+        out = self.tick_at("2026-12-01T12:00:00")
+        self.assertIn("login expiry notice: ok", out)
+        self.assertEqual(self.made_calls(), ["session-expiry"])
+        self.tick_at("2026-12-01T12:05:00")                                   # the script has not marked it yet: but not again within the hour
+        self.assertEqual(self.made_calls(), ["session-expiry"])
+        self.tick_at("2026-12-01T13:10:00")                                   # an hour later it tries again (only if the send did not work)
+        self.assertEqual(self.made_calls(), ["session-expiry", "session-expiry"])
+
+    def test_never_at_night(self):
+        self.save()
+        for hour in ("00:30", "03:00", "08:55", "21:00", "23:30"):
+            self.tick_at("2026-12-01T%s:00" % hour)
+        self.assertEqual(self.made_calls(), [])
+        self.tick_at("2026-12-01T09:00:00")
+        self.assertEqual(self.made_calls(), ["session-expiry"])
+
+    def test_never_while_paused(self):
+        self.save()
+        self.run_cmd("pause")
+        self.tick_at("2026-12-01T12:00:00")
+        self.assertEqual(self.made_calls(), [])
+        self.run_cmd("resume")
+        self.tick_at("2026-12-01T12:10:00")
+        self.assertEqual(self.made_calls(), ["session-expiry"])
+
+    def test_nothing_to_say_nothing_sent(self):
+        self.tick_at("2026-12-01T12:00:00")                                   # no login at all
+        self.save(logged_in="2026-11-28T10:00:00")                            # a young login
+        self.tick_at("2026-12-01T12:10:00")
+        self.save(warned="2026-11-30T12:00:00", logged_in="2026-11-01T10:00:00")
+        self.tick_at("2026-12-01T12:20:00")
+        self.assertEqual(self.made_calls(), [])
+
+    def test_the_text_lists_the_logins_and_how_to_renew_them(self):
+        self.save("a.example.edu", logged_in="2026-11-20T10:00:00")
+        self.save("b.example.edu", logged_in="2026-11-15T10:00:00")
+        en = self.run_cmd("session-warning", "text", "a.example.edu", "b.example.edu", "--language", "English")[1]
+        self.assertIn("• a.example.edu - 11 days old", en)
+        self.assertIn("• b.example.edu - 16 days old", en)
+        self.assertIn("scripts/gregario.sh browser-session login <site>", en)
+        self.assertIn("I never do it for you", en)
+        it = self.run_cmd("session-warning", "text", "a.example.edu", "--language", "Italian")[1]
+        self.assertIn("• a.example.edu - 11 giorni", it)
+        self.assertIn("Io non lo faccio mai al posto tuo", it)
+        self.assertNotIn("cookie", en.lower())                                # nothing about the content of the login, only names and ages
+
+    def test_hosts_and_done(self):
+        self.save("a.example.edu", logged_in="2026-11-20T10:00:00")
+        self.save("b.example.edu", logged_in="2026-11-28T10:00:00")
+        self.assertEqual(self.run_cmd("session-warning", "hosts")[1].strip(), "a.example.edu")
+        self.run_cmd("session-warning", "done", "a.example.edu", "b.example.edu", "not-a-login.example.org")
+        self.assertEqual(self.run_cmd("session-warning", "hosts")[1].strip(), "")
+        sites = self.g.load_sessions()
+        self.assertTrue(sites["a.example.edu"]["warned"])
+        self.assertTrue(sites["b.example.edu"]["warned"])                   # "done" marks what it is given: the script gives only what it told
+        self.assertNotIn("not-a-login.example.org", sites)
+        self.assertEqual(self.g.session_state_file().stat().st_mode & 0o077, 0)   # the files stay private
+
+    def test_the_reserved_name_cannot_be_a_routine(self):
+        rc, _, err = self.run_cmd("routines", "add", "session-expiry", "--schedule", "daily 08:00", "--description", "Not allowed here", "--message", "Hello there friend")
+        self.assertEqual(rc, 2)
+        self.assertIn("reserved", err)
 
 
 class TestBrowserSites(Base):
