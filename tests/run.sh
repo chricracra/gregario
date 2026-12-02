@@ -13,7 +13,8 @@ echo "== 2/3 shellcheck"
 SC="$(command -v shellcheck || true)"
 [ -n "$SC" ] || { [ -x .local/pylibs/bin/shellcheck ] && SC=.local/pylibs/bin/shellcheck; }
 if [ -n "$SC" ]; then
-  "$SC" -x -P scripts scripts/*.sh deploy/*.sh .githooks/pre-commit tests/run.sh && echo "ok"
+  # an `&&` chain would hide a failure from `set -e`: test it explicitly, like the CI does
+  if "$SC" -x -P scripts scripts/*.sh deploy/*.sh .githooks/pre-commit tests/run.sh; then echo "ok"; else echo "shellcheck found problems (the CI fails on them too)"; exit 1; fi
 else
   echo "shellcheck not found: skipping (install it with: python3 -m pip install --target .local/pylibs shellcheck-py)"
 fi

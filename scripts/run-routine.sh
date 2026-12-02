@@ -180,7 +180,7 @@ else
     browser_agent="$("$GREG" routine-meta "$NAME" browser-agent)"
     read -r -a browser_tools <<<"$tools"
     export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
-    run_args=(--agents "$browser_agent" --agent routine-browser --setting-sources project,local --strict-mcp-config
+    run_args=(--agents "$browser_agent" --agent routine-browser --setting-sources "project,local" --strict-mcp-config
               --allowedTools "${browser_tools[@]}" --permission-prompts none --no-session-persistence --effort low --model "$model" --output-format text)
     limit=420
   fi
