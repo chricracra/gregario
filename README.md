@@ -98,7 +98,8 @@ You can run the **Linux version inside WSL2** (Windows Subsystem for Linux). It 
 the CI does not test it. What worked there:
 - the steps below, `scripts/setup.sh`, the pairing and the bot on Telegram, with the Allow button for `bash` commands arriving on Telegram;
 - the 349 automatic tests (`tests/run.sh`) and the read-only browser (`scripts/test-browser.sh`, after accepting the folder trust prompt);
-- the 5-minute scheduler with `deploy/install-cron.sh` (`/info` showed "Scheduler: last check ... ago");
+- the 5-minute scheduler with `deploy/install-cron.sh` (`scripts/gregario.sh status` showed "Scheduler: last check ... ago"), and a one-time reminder asked in the chat
+  ("in 10 minutes ...") that arrived 11 minutes after the request;
 - the login window (`browser-session login <site>`): it opened on the Windows screen, the session was saved, listed and removed;
 - the bot kept answering with every window closed, once `instanceIdleTimeout=-1` was set (step 7).
 

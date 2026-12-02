@@ -159,8 +159,7 @@ class TestRepo(unittest.TestCase):
         perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
         for rule in ("Bash(scripts/gregario.sh browser-sites add *)", "Bash(scripts/gregario.sh browser-session login *)"):
             self.assertIn(rule, perms["ask"])
-        for rule in ("Edit(./.local/browser-sites.txt)", "Write(./.local/browser-sites.txt)"):
-            self.assertIn(rule, perms["deny"])
+        self.assertIn("Edit(./.local/browser-sites.txt)", perms["deny"])        # Edit rules cover every tool that writes files
         fluid = (ROOT / ".claude" / "settings.fluid.example.json").read_text(encoding="utf-8")
         self.assertNotIn("browser-sites add", fluid)                              # the example profile must not approve it in advance
         self.assertNotIn("scripts/gregario.sh *", fluid)
@@ -196,11 +195,26 @@ class TestRepo(unittest.TestCase):
         if node:
             self.assertEqual(subprocess.run([node, "--check", str(ROOT / "scripts" / "browser-login.mjs")], capture_output=True).returncode, 0)
 
+    def test_file_rules_use_edit_only(self):
+        """Claude Code (2.1.334) ignores `Write(path)` rules and prints a warning for each one at every start: "only Edit(path) rules are
+        matched ... Edit rules cover all file-editing tools". The protections are written once, as Edit(...), and every sensitive path has one."""
+        for name in ("settings.json", "settings.fluid.example.json"):
+            perms = json.loads((ROOT / ".claude" / name).read_text(encoding="utf-8"))["permissions"]
+            for kind in ("allow", "ask", "deny"):
+                for rule in perms.get(kind, []):
+                    with self.subTest(file=name, kind=kind, rule=rule):
+                        self.assertFalse(rule.startswith("Write("), "use Edit(...) instead: Write(...) rules are ignored")
+        perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+        for rule in ("Edit(./.env)", "Edit(./.local/browser-sites.txt)", "Edit(./.local/browser-sessions/**)"):
+            self.assertIn(rule, perms["deny"])
+        for rule in ("Edit(./CLAUDE.md)", "Edit(./.claude/**)", "Edit(./scripts/**)", "Edit(./routines/**)"):
+            self.assertIn(rule, perms["ask"])
+
     def test_main_protections_are_in_the_repo(self):
         """On a freshly cloned machine (the server) the local file does not exist: the protections must already be in the repo."""
         perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
         deny, allow = perms["deny"], perms["allow"]
-        for rule in ("Read(./.env)", "Read(./.local/browser-sessions/**)", "Edit(./.local/browser-sessions/**)", "Write(./.local/browser-sessions/**)",
+        for rule in ("Read(./.env)", "Edit(./.env)", "Read(./.local/browser-sessions/**)", "Edit(./.local/browser-sessions/**)",
                      "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_evaluate",
                        "mcp__playwright__browser_file_upload", "mcp__playwright__browser_cookie_get",
                        "mcp__claude_ai_Gmail__*", "mcp__claude_ai_Google_Drive__*"):

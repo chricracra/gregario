@@ -9,10 +9,7 @@
     "deny": [
       "Read(./.env)",
       "Edit(./.env)",
-      "Write(./.env)",
       "Edit(./.local/browser-sites.txt)",
-      "Write(./.local/browser-sites.txt)",
-      "Write(./.local/browser-sessions/**)",
       "Edit(./.local/browser-sessions/**)",
       "Read(./.local/browser-sessions/**)",
       "mcp__playwright__browser_annotate",
@@ -81,13 +78,9 @@
     ],
     "ask": [
       "Edit(./CLAUDE.md)",
-      "Write(./CLAUDE.md)",
       "Edit(./.claude/**)",
-      "Write(./.claude/**)",
       "Edit(./scripts/**)",
-      "Write(./scripts/**)",
       "Edit(./routines/**)",
-      "Write(./routines/**)",
       "Bash(scripts/gregario.sh browser-sites add *)",
       "Bash(scripts/gregario.sh browser-session login *)"
     ]
