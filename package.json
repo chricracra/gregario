@@ -1,6 +1,6 @@
 {
   "name": "gregario",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Gregario: a personal assistant (Claude Code + Telegram + browser)",
   "license": "MIT",
