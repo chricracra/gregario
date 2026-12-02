@@ -2,7 +2,7 @@
 # Deletes the personal data that Gregario saved IN THIS FOLDER (.local/).
 # Shows what it deletes and asks for confirmation. It does not delete anything outside the project:
 # for that it prints the commands, you run them yourself (see the "Personal data" section of the README).
-#   scripts/wipe-data.sh            deletes Telegram allowlist, transcripts, browser profile, output, logs, state and routines, memory
+#   scripts/wipe-data.sh            deletes Telegram allowlist, transcripts, browser profile, output, saved logins (cookies), logs, state and routines, memory
 #   scripts/wipe-data.sh --with-env also deletes .env (then revoke the token from @BotFather with /revoke)
 set -euo pipefail
 
@@ -11,7 +11,7 @@ cd "$ROOT"
 
 WITH_ENV=0; [ "${1:-}" = "--with-env" ] && WITH_ENV=1
 
-targets=(.local/telegram .local/transcripts .local/browser-profile .local/browser-output .local/logs .local/state .local/routines .local/memory.md .local/memoria.md)
+targets=(.local/telegram .local/transcripts .local/browser-profile .local/browser-output .local/browser-sessions .claude/agents/browser-session.md .local/logs .local/state .local/routines .local/memory.md .local/memoria.md)
 [ "$WITH_ENV" -eq 1 ] && targets+=(.env)
 
 echo "I am about to delete (if they exist):"

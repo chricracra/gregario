@@ -9,6 +9,7 @@ logs/
 *.log
 CLAUDE.local.md
 .claude/settings.local.json
+.claude/agents/browser-session.md
 
 # --- Browser profile, downloaded browser, memory (to be safe, also outside .local/) ---
 .browser-profile/

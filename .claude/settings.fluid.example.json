@@ -29,6 +29,8 @@
       "Bash(scripts/gregario.sh agent onboarding *)",
       "Bash(scripts/gregario.sh browser-sites check *)",
       "Bash(scripts/gregario.sh browser-sites list)",
+      "Bash(scripts/gregario.sh browser-session check *)",
+      "Bash(scripts/gregario.sh browser-session list)",
       "Bash(scripts/gregario.sh pause)",
       "Bash(scripts/gregario.sh resume)",
       "Bash(scripts/gregario.sh memory list)",

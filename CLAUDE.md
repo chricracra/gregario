@@ -55,7 +55,8 @@ If a skill cannot be loaded, the rules in this file still apply: confirm before 
 ## Subagents
 Use web search first. Only when it is not enough to read a page, delegate to the `browser` subagent (it has the browser and follows the
 `visit-site` procedure): give it the exact URL and what to find. If `browser-sites check <host>` says yes for that host, add to the task:
-"the owner allowed this exact site: skip only the robots.txt step". The owner may have other subagents (named `u-...`): when a request fits one
+"the owner allowed this exact site: skip only the robots.txt step". If the owner logged in by hand on a site (`browser-session check <host>` says yes),
+use `browser-session` instead: it only reads and never types; at a login page it stops and the owner logs in again in a terminal. The owner may have other subagents (named `u-...`): when a request fits one
 of them, delegate to it and report its result briefly, with the sources. For simple questions answer yourself.
 Subagents do not see the conversation: give them all the context they need. All the rules in this file apply to them too.
 

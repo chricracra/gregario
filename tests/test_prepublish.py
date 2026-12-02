@@ -91,6 +91,11 @@ class TestPrepublish(PrepublishBase):
         self.assertIn("tracked by git: .local/data.txt", out)
         self.assertIn("tracked by git: .claude/settings.local.json", out)
 
+    def test_tracked_session_subagent(self):
+        self.write(".claude/agents/browser-session.md", "generated for one person\n")
+        self.commit("mistake", force=[".claude/agents/browser-session.md"])
+        self.assertFails(self.check(), "tracked by git: .claude/agents/browser-session.md")
+
     def test_real_name_in_a_file(self):
         self.write("docs.md", "Written by %s for friends\n" % PERSON)
         self.commit("adds docs")

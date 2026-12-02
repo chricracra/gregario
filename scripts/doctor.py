@@ -350,9 +350,10 @@ def check_agents(r: Report) -> None:
         keys = {line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in header.splitlines()[1:]
                 if ":" in line and not line[0].isspace() and not line.startswith("-")}
         tools = {x.strip() for x in keys.get("tools", "").split(",") if x.strip()}
-        allowed = BROWSER_TOOLS if path.stem == "browser" else AGENT_TOOLS_ALLOWED
+        browser_like = path.stem in ("browser", "browser-session")          # the second one is written by the program, from validated sites
+        allowed = BROWSER_TOOLS if browser_like else AGENT_TOOLS_ALLOWED
         bad_tools = sorted(tools - allowed) if tools else ["(no tools line: it would inherit every tool)"]
-        extra = [k for k in AGENT_FORBIDDEN_KEYS if k in keys and not (path.stem == "browser" and k == "mcpServers")]
+        extra = [k for k in AGENT_FORBIDDEN_KEYS if k in keys and not (browser_like and k == "mcpServers")]
         if keys.get("background", "false") != "false":              # the program writes "background: false": subagents run in the foreground
             extra.append("background")
         if bad_tools or extra:
@@ -361,6 +362,21 @@ def check_agents(r: Report) -> None:
                   "a subagent can only search and read: fix the file or remove it with scripts/gregario.sh agent remove")
     if not problems:
         r.add("ok", "%d subagent file(s), all read-only" % len(agents))
+
+
+def check_sessions(r: Report) -> None:
+    """Logins the owner saved by hand: private files, and the subagent that uses them must be exactly the generated one."""
+    if not (ROOT / ".local" / "browser-sessions").exists() and not (ROOT / ".claude" / "agents" / "browser-session.md").exists():
+        return
+    r.section("Saved logins")
+    code, out = run([sys.executable, str(Path(__file__).resolve().parent / "gregario.py"), "browser-session", "verify"])
+    problems = [line[len("problem: "):] for line in out.splitlines() if line.startswith("problem: ")]
+    if code == 127:
+        r.add("warn", "could not check the saved logins", "scripts/gregario.sh browser-session verify")
+    for problem in problems:
+        r.add("fail", "saved logins: " + problem, "scripts/gregario.sh browser-session refresh (or remove the login and make it again)")
+    if not problems and code != 127:
+        r.add("ok", "saved logins: private files, and the subagent is the generated one (%s)" % (out.strip().splitlines() or ["ok"])[-1].replace("ok: ", ""))
 
 
 def check_running(r: Report) -> None:
@@ -420,7 +436,7 @@ def main(argv=None) -> int:
     for check in (check_system, check_tools, check_claude):
         check(report)
     check_env(report, offline)
-    for check in (check_plugin_and_access, check_permissions, check_browser, check_agents, check_running, check_dev):
+    for check in (check_plugin_and_access, check_permissions, check_browser, check_agents, check_sessions, check_running, check_dev):
         check(report)
     print("Gregario doctor")
     report.render(args.quiet)

@@ -15,6 +15,11 @@ A routine is a data file; the scheduler runs it by itself, without you, and the 
   clicks, fills in forms or logs in. It respects the site's robots.txt unless the owner put that exact site on their own exception list
   (`scripts/gregario.sh browser-sites check <host>`; only the owner adds sites, in a terminal: never do it yourself). If a page needs a login, a captcha or
   a form, the routine stops and says so in its message. Same preview and the same Allow confirmation.
+- **Sites where the owner is logged in** ("every day read my lessons page, I log in there"): check `scripts/gregario.sh browser-session check <host>`.
+  If it says yes, create the browser routine as usual (`--browser --sites <host>`): the saved login is used automatically, read-only, and the preview says so.
+  If it says no, tell the owner to run `scripts/gregario.sh browser-session login <host>` in a terminal on the computer where Gregario runs: a window opens,
+  they log in by hand and press Enter. You cannot do it for them, and it cannot be done from Telegram. Never read or print the session files. If a routine
+  reports that the login expired, tell them to log in again.
 - **Reminders with a fixed text** ("remind me on the 28th to cancel X"): use `--message "<text>"` instead of the text on stdin.
   The script sends the text as it is, Claude is not called: cheaper and exact. Same preview, same confirmation.
 - `--schedule` format: `daily 08:30` | `weekly mon 09:00` (days mon,tue,wed,thu,fri,sat,sun, also several days with a comma)

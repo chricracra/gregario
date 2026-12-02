@@ -188,6 +188,46 @@ class TestDoctor(DoctorBase):
             '---\nname: u-bad\ndescription: "x"\ntools: WebSearch\nmodel: sonnet\nbackground: true\n---\nInstructions.\n', encoding="utf-8")
         self.assertProblem(self.doctor(), "background")
 
+    SESSION_CODE = (
+        "import sys, json\nsys.path.insert(0, %r)\nimport gregario as g\nhost = 'portal.example.edu'\nd = g.sessions_path(); d.mkdir(parents=True, exist_ok=True)\n"
+        "g.write_private(g.session_state_file(host), json.dumps({'cookies': [{'name': 'sid', 'value': 'v', 'domain': host, 'path': '/', 'expires': -1}], 'origins': []}))\n"
+        "g.write_private(d / 'sites.json', json.dumps({'sites': {host: {'logged_in': g.now().isoformat(timespec='seconds'), 'cookies': 1}}}))\n"
+        "g.rebuild_sessions()\n" % str(ROOT / "scripts"))
+
+    def make_session(self):
+        subprocess.run([sys.executable, "-c", self.SESSION_CODE], env=dict(os.environ, GREGARIO_ROOT=str(self.root), GREGARIO_NOW=NOW), check=True)
+
+    def test_no_saved_login_no_section(self):
+        self.assertNotIn("Saved logins", self.doctor().stdout)
+
+    def test_saved_logins_pass_when_private_and_generated(self):
+        self.make_session()
+        out = self.doctor().stdout
+        self.assertIn("Saved logins", out)
+        self.assertIn("saved logins: private files, and the subagent is the generated one (1 saved login(s))", out)
+        self.assertNotIn("✘", out)
+        self.assertIn("2 subagent file(s), all read-only", out)
+
+    def test_a_hand_edited_session_subagent_is_a_problem(self):
+        self.make_session()
+        path = self.root / ".claude" / "agents" / "browser-session.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("model: sonnet", "model: sonnet\nextra: yes"), encoding="utf-8")
+        self.assertProblem(self.doctor(), "changed by hand or is out of date")
+
+    def test_a_session_subagent_with_more_tools_is_a_problem(self):
+        self.make_session()
+        path = self.root / ".claude" / "agents" / "browser-session.md"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("tools: ", "tools: Bash, ", 1), encoding="utf-8")
+        result = self.doctor()
+        self.assertProblem(result, "subagent browser-session: tools or settings that are not allowed (Bash)")
+        self.assertIn("changed by hand", result.stdout)
+
+    def test_session_files_readable_by_others_are_a_problem(self):
+        self.make_session()
+        os.chmod(self.root / ".local" / "browser-sessions" / "state.json", 0o644)
+        self.assertProblem(self.doctor(), "state.json can be read by other users")
+
     def test_the_agent_header_the_program_writes_passes_the_doctor(self):
         """Regression: `background: false` is part of the file written by the program and must not be reported."""
         self.write_agent("u-fine")

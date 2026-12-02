@@ -4,6 +4,7 @@ Run them with:  python3 -m unittest discover -s tests -v
 import json
 import os
 import re
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -154,11 +155,36 @@ class TestRepo(unittest.TestCase):
         self.assertIn("you do not apply", text)
         self.assertIn("blocked_domains", text)
 
+    def test_saved_logins_never_go_to_git_and_are_wiped(self):
+        """The cookies, the generated session subagent and the owner's list of logins stay local and are deleted by wipe-data.sh."""
+        ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".local/", ignore)
+        self.assertIn(".claude/agents/browser-session.md", ignore)
+        wipe = (ROOT / "scripts" / "wipe-data.sh").read_text(encoding="utf-8")
+        self.assertIn(".local/browser-sessions", wipe)
+        self.assertIn(".claude/agents/browser-session.md", wipe)
+        fluid = (ROOT / ".claude" / "settings.fluid.example.json").read_text(encoding="utf-8")
+        self.assertIn("Bash(scripts/gregario.sh browser-session check *)", fluid)
+        for dangerous in ("browser-session login", "browser-session remove", "browser-session refresh"):
+            self.assertNotIn(dangerous, fluid)                                  # only the read-only commands are pre-approved
+
+    def test_login_script_needs_a_terminal_and_saves_only_on_enter(self):
+        text = (ROOT / "scripts" / "browser-login.mjs").read_text(encoding="utf-8")
+        self.assertIn("process.stdin.isTTY", text)
+        self.assertIn("storageState", text)
+        self.assertIn("headless: false", text)
+        self.assertNotIn("page.fill", text)                                     # it never types anything
+        self.assertNotIn("page.type", text)
+        node = shutil.which("node")
+        if node:
+            self.assertEqual(subprocess.run([node, "--check", str(ROOT / "scripts" / "browser-login.mjs")], capture_output=True).returncode, 0)
+
     def test_main_protections_are_in_the_repo(self):
         """On a freshly cloned machine (the server) the local file does not exist: the protections must already be in the repo."""
         perms = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
         deny, allow = perms["deny"], perms["allow"]
-        for rule in ("Read(./.env)", "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_evaluate",
+        for rule in ("Read(./.env)", "Read(./.local/browser-sessions/**)", "Edit(./.local/browser-sessions/**)", "Write(./.local/browser-sessions/**)",
+                     "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_evaluate",
                        "mcp__playwright__browser_file_upload", "mcp__playwright__browser_cookie_get",
                        "mcp__claude_ai_Gmail__*", "mcp__claude_ai_Google_Drive__*"):
             with self.subTest(rule=rule):
@@ -212,7 +238,7 @@ class TestRepo(unittest.TestCase):
                        "`/status` (or `/stato`)", "scripts/gregario.sh status", "scripts/gregario.sh pause", "scripts/gregario.sh resume",
                        "`/new` (or `/nuovo`)", "scripts/gregario.sh new",
                        "the rules in this file still apply", "Never add sites to that list yourself", "browser-sites check",
-                       "offer once to set a reminder", "offer once per topic", "never for health, religion, politics, sexuality or money"):
+                       "offer once to set a reminder", "offer once per topic", "browser-session check <host>", "never types", "never for health, religion, politics, sexuality or money"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

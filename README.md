@@ -157,6 +157,7 @@ To make routines write in a specific language, set `GREGARIO_LANGUAGE` in `.env`
 | Status, pause, resume | `scripts/gregario.sh status` / `pause` / `resume` |
 | Routines | `scripts/gregario.sh routines list` / `show <name>` / `add` / `edit` / `remove` / `enable` / `disable` |
 | Sites where you let the browser skip `robots.txt` (terminal only) | `scripts/gregario.sh browser-sites list` / `add <site>` / `remove <site>` |
+| Sites where you logged in by hand, for the bot to read (terminal only) | `scripts/gregario.sh browser-session list` / `login <site>` / `remove <site>` |
 | Memory (at most 50 entries and 5000 characters) | `scripts/gregario.sh memory list` / `find <words>` / `add "<sentence>"` / `forget <id>` |
 | New conversation now | `scripts/gregario.sh new` |
 | How heavy is the bot's context? | `scripts/measure-context.sh` (real tokens per request; `--legacy` for the old flags) |
@@ -239,6 +240,7 @@ Messages do pass through the servers of **Telegram** (bot chats are not end-to-e
 | `.env` | bot token, optional chat id | `scripts/wipe-data.sh --with-env`, then `/revoke` from @BotFather |
 | `.local/telegram/` | allowlist (your Telegram ID), received files | `scripts/wipe-data.sh` |
 | `.local/browser-sites.txt` | your `robots.txt` exceptions (site names only) | `browser-sites remove <site>` or delete the file |
+| `.local/browser-sessions/` (and the generated `.claude/agents/browser-session.md`) | the logins you saved: **cookies, worth as much as a password** (folder 700, files 600) | `browser-session remove <site>` or `scripts/wipe-data.sh` |
 | `.local/transcripts/` | text of the voice messages you sent to the bot | `scripts/wipe-data.sh` |
 | `.local/memory.md` | your preferences ("remember that…") | `scripts/wipe-data.sh` or `memory forget` |
 | `.local/routines/` | routines created from Telegram (with their text) | `scripts/wipe-data.sh` or `routines remove` |
@@ -289,7 +291,8 @@ the good-morning routine on `haiku`, and reminders with a fixed text that no lon
 
 ## Rules about websites
 - The bot respects `robots.txt` and the sites' terms, and does not work around captchas or blocks (skill `.claude/skills/visit-site`).
-- No automation on sites that forbid it (LinkedIn, Indeed, TikTok, Fiverr and the others in `config/blocked-domains.txt`), no sites with a login, no scraping.
+- No automation on sites that forbid it (LinkedIn, Indeed, TikTok, Fiverr and the others in `config/blocked-domains.txt`), no scraping, and the bot never
+  logs in by itself (the only way to a site with a login is a session you made by hand, see below).
 - It **never applies** for anything and sends nothing to anyone on your behalf.
 - **Your own exception for `robots.txt`.** If a site's `robots.txt` asks programs not to read it, the bot refuses. You can make an exception for one
   exact site (not its subdomains, never a site on the block list, never an IP address): in a **terminal**, `scripts/gregario.sh browser-sites add <site>`
@@ -299,6 +302,28 @@ the good-morning routine on `haiku`, and reminders with a fixed text that no lon
   bot in chat, and to browser routines for the sites they list.
 - The flag `--disable-blink-features=AutomationControlled`, which Playwright MCP adds by default to hide automation,
   is turned off in `playwright-mcp.config.json`.
+
+### Sites where you are logged in (sessions)
+For a page behind a login (for example your university's lessons page) you log in **yourself, once**, and the bot reuses that session to **read**:
+1. In a terminal, on the computer where Gregario runs: `scripts/gregario.sh browser-session login <site>`. Read the warning, retype the site name,
+   a browser window opens, you log in as you always do (password, two-step code) and press Enter in the terminal. Gregario never sees your password.
+2. Only the cookies and local storage of that **exact site name** are kept (what the window collected for other sites is thrown away), in
+   `.local/browser-sessions/` (folder mode 700, files 600, never in git, deleted by `wipe-data.sh`). Banks, payments, IP addresses and sites on the
+   block list are refused.
+3. The bot then reads that site with the `browser-session` subagent (the same four read-only tools: no clicking, no typing, no forms), in chat and in
+   browser routines that list the site (`--browser --sites <site>`). Each run has its own isolated browser, so chat and routines never block each other.
+   If the session has expired the page shows a login: the bot stops, says so, and you log in again. `browser-session list` flags logins older than 14 days.
+
+What you should know, honestly:
+- **The cookies are worth as much as a password.** Whoever can read that folder uses your session. Keep the disk encrypted (FileVault, LUKS) and do not
+  copy the folder between computers. The login needs a screen: a server without one cannot do it, and it cannot be done from Telegram.
+- **It is a limit, not a wall.** The bot can only open the exact sites you saved (Playwright's "allowed origins"), but Playwright itself documents that
+  this is not a security barrier and does not stop redirects. The session file holds the cookies of all your saved sites, loaded in every run.
+- **A page the bot reads is untrusted text.** The subagent is told never to type and never to open links that act (logout, delete, confirm, buy...), but a
+  link is still a request: use this only for sites where merely opening a page is harmless.
+- **Terms and sites' rules.** Many sites forbid automatic access to accounts, and some refuse a login in an automated browser (Google sign-in does).
+  Gregario does not try to get around either: the risk on your account is yours, as with the rest of this project.
+- Not built, on purpose: typing in search boxes, clicking, and a password-manager integration that would log in for you.
 
 ## Tests and automatic checks
 ```bash

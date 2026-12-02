@@ -7,12 +7,14 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "gregario.py"
+ROOT = SCRIPT.parent.parent
 NOW = "2026-12-01T10:00:00"           # a Tuesday
 
 
@@ -935,6 +937,290 @@ class TestOnceReminder(Base):
         self.assertEqual(self.made_calls(), [])
 
 
+class TestBrowserSession(Base):
+    """Logins saved by the owner: made by hand in a terminal, kept private, filtered to the exact site, read-only for the bot."""
+    HOST = "portal.example.edu"
+    SECRET = "SECRET-SESSION-VALUE"
+    OTHER_SECRET = "OTHER-SITE-SECRET"
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy(ROOT / "playwright-mcp.config.json", self.root / "playwright-mcp.config.json")
+        stub = self.root / "login-stub.sh"
+        stub.write_text('#!/bin/sh\n[ -n "$STUB_EXIT" ] && exit "$STUB_EXIT"\n[ -n "$STUB_STATE_FILE" ] && cp "$STUB_STATE_FILE" "$2"\nexit 0\n', encoding="utf-8")
+        stub.chmod(0o755)
+        self.stub = stub
+
+    def raw_state(self, host=None, extra=True, expired=False):
+        host = host or self.HOST
+        cookie = lambda name, value, domain, expires=-1: {"name": name, "value": value, "domain": domain, "path": "/", "expires": expires,
+                                                          "httpOnly": True, "secure": True, "sameSite": "Lax"}
+        cookies = [cookie("sid", self.SECRET, host)]
+        origins = [{"origin": "https://" + host, "localStorage": [{"name": "k", "value": "v"}]}]
+        if extra:
+            cookies += [cookie("pref", "p", "." + host.split(".", 1)[1]),                      # a parent-domain cookie also applies to the host
+                        cookie("idp", self.OTHER_SECRET, "login.other.org"),                  # another site visited during the login
+                        cookie("pay", "x", "www.paypal.com")]
+            origins.append({"origin": "https://login.other.org", "localStorage": [{"name": "t", "value": self.OTHER_SECRET}]})
+        if expired:
+            cookies.append(cookie("old", "o", host, expires=1000000000))
+        return {"cookies": cookies, "origins": origins}
+
+    def state_file(self, name="raw.json", **kwargs):
+        path = self.root / name
+        path.write_text(json.dumps(self.raw_state(**kwargs)), encoding="utf-8")
+        return path
+
+    def login(self, host=None, typed=None, state=True, **env):
+        """The owner runs the login in a (pseudo) terminal; the window is replaced by a stub that writes `state`."""
+        import pty, subprocess, sys, time
+        host = host or self.HOST
+        master, slave = pty.openpty()
+        extra = dict(GREGARIO_ROOT=str(self.root), GREGARIO_LOGIN_CMD=str(self.stub))
+        if state is True:
+            extra["STUB_STATE_FILE"] = str(self.state_file())
+        elif state:
+            extra["STUB_STATE_FILE"] = str(state)
+        extra.update(env)
+        proc = subprocess.Popen([sys.executable, str(SCRIPT), "browser-session", "login", host], stdin=slave, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=dict(os.environ, **extra), text=True)
+        os.close(slave)
+        time.sleep(0.5)
+        try:
+            os.write(master, ((host if typed is None else typed) + "\n").encode())
+        except OSError:
+            pass
+        out, err = proc.communicate(timeout=30)
+        os.close(master)
+        return proc.returncode, out, err
+
+    def sessions(self):
+        return self.root / ".local" / "browser-sessions"
+
+    def agent_file(self):
+        return self.root / ".claude" / "agents" / "browser-session.md"
+
+    def mode(self, path):
+        import stat
+        return stat.S_IMODE(path.stat().st_mode)
+
+    def make_session(self, host=None, logged_in=None, **kwargs):
+        """Saves a login the way a finished login would (without the window)."""
+        host = host or self.HOST
+        self.sessions().mkdir(parents=True, exist_ok=True)
+        os.chmod(self.sessions(), 0o700)
+        self.g.write_private(self.g.session_state_file(host), json.dumps(self.g.filter_state(self.raw_state(host, **kwargs), host)))
+        sites = self.g.load_sessions()
+        sites[host] = {"logged_in": logged_in or self.g.now().isoformat(timespec="seconds"), "cookies": 1}
+        self.g.write_private(self.sessions() / "sites.json", json.dumps({"sites": sites}))
+        self.g.rebuild_sessions()
+
+    # ---- who can log in, and for which sites
+    def test_the_bot_cannot_log_in(self):
+        rc, _, err = self.run_cmd("browser-session", "login", self.HOST, stdin=self.HOST + "\n")
+        self.assertEqual(rc, 2)
+        self.assertIn("by the owner, in a terminal", err)
+        self.assertFalse(self.sessions().exists())
+        self.assertFalse(self.agent_file().exists())
+
+    def test_refused_sites(self):
+        for host, expected in (("www.linkedin.com", "block list"), ("www.paypal.com", "never allowed"), ("login.paypal.com", "never allowed"),
+                               ("mybank.example.org", "never allowed"), ("10.0.0.5", "addresses of computers"), ("printer.local", "local names"),
+                               ("localhost", "not a valid site name"), ("not a host", "not a valid site name")):
+            with self.subTest(host=host):
+                rc, _, err = self.login(host, state=False)
+                self.assertEqual(rc, 2)
+                self.assertIn(expected, err)
+        self.assertFalse(self.agent_file().exists())
+
+    def test_wrong_retyped_name_saves_nothing(self):
+        rc, _, err = self.login(typed="something-else.org")
+        self.assertEqual(rc, 2)
+        self.assertIn("did not match", err)
+        self.assertFalse((self.sessions() / "sites.json").exists())
+        self.assertFalse(self.agent_file().exists())
+
+    # ---- what is saved
+    def test_login_saves_only_the_exact_site_and_keeps_it_private(self):
+        rc, out, err = self.login()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Saved the login for %s (2 cookies" % self.HOST, out)
+        for text in (out, err):
+            self.assertNotIn(self.SECRET, text)                                            # cookies are never printed
+        self.assertIn("worth as much as a password", out)
+        saved = json.loads(self.g.session_state_file(self.HOST).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(c["name"] for c in saved["cookies"]), ["pref", "sid"])      # the host's and its parent domain's
+        self.assertEqual([o["origin"] for o in saved["origins"]], ["https://" + self.HOST])
+        everything = "".join(f.read_text(encoding="utf-8") for f in self.sessions().glob("*.json"))
+        self.assertNotIn(self.OTHER_SECRET, everything)                                    # nothing of the other sites survives
+        self.assertNotIn("paypal", everything)
+        self.assertFalse((self.sessions() / "login-raw.json").exists())                    # the unfiltered file never stays
+
+    def test_permissions_are_owner_only(self):
+        self.login()
+        self.assertEqual(self.mode(self.sessions()), 0o700)
+        for path in self.sessions().glob("*.json"):
+            self.assertEqual(self.mode(path), 0o600, path.name)
+        self.assertEqual(self.mode(self.g.session_state_file()), 0o600)
+
+    def test_closing_the_window_early_saves_nothing(self):
+        rc, _, err = self.login(state=False, STUB_EXIT="3")
+        self.assertEqual(rc, 3)
+        self.assertIn("closed before you pressed Enter", err)
+        self.assertIn("Run the command again", err)
+        self.assertFalse((self.sessions() / "sites.json").exists())
+        self.assertFalse(self.agent_file().exists())
+
+    def test_no_cookie_for_the_exact_site_saves_nothing(self):
+        other = self.root / "other.json"
+        other.write_text(json.dumps({"cookies": [{"name": "a", "value": "b", "domain": "login.other.org", "path": "/", "expires": -1}], "origins": []}), encoding="utf-8")
+        rc, _, err = self.login(state=other)
+        self.assertEqual(rc, 2)
+        self.assertIn("no cookie for exactly " + self.HOST, err)
+        self.assertFalse(self.agent_file().exists())
+        self.assertFalse((self.sessions() / "login-raw.json").exists())
+
+    def test_a_failing_window_saves_nothing(self):
+        rc, _, err = self.login(state=False, STUB_EXIT="1")
+        self.assertEqual(rc, 1)
+        self.assertIn("did not finish", err)
+
+    def test_cookie_matching(self):
+        m = self.g.host_matches_cookie
+        self.assertTrue(m("portal.example.edu", "portal.example.edu"))
+        self.assertTrue(m("portal.example.edu", ".example.edu"))
+        self.assertFalse(m("portal.example.edu", "evil-example.edu"))
+        self.assertFalse(m("portal.example.edu", ".other.edu"))
+        self.assertFalse(m("portal.example.edu", "sub.portal.example.edu"))
+        self.assertFalse(m("portal.example.edu", ""))
+
+    # ---- the subagent
+    def test_the_generated_subagent(self):
+        self.login()
+        text = self.agent_file().read_text(encoding="utf-8")
+        self.assertEqual(text, self.g.render_session_agent([self.HOST]))
+        self.assertIn("name: browser-session", text)
+        self.assertIn("Only for these exact sites: %s." % self.HOST, text)
+        tools = [l for l in text.splitlines() if l.startswith("tools:")][0]
+        self.assertEqual(tools.count("mcp__playwright__"), 4)
+        for forbidden in ("click", "type", "fill", "evaluate", "cookie", "run_code", "file_upload"):
+            self.assertNotIn(forbidden, tools)
+        for needed in ('"--isolated"', '"--storage-state"', '"./.local/browser-sessions/state.json"', '"--allowed-origins"', '"https://%s"' % self.HOST):
+            self.assertIn(needed, text)
+        self.assertNotIn("--user-data-dir", text)
+        self.assertNotIn("http://", text)                                                  # a login is never sent over plain http
+        self.assertIn("NEVER type", text)
+        self.assertIn("Never try to log in and never ask for a password", text)
+
+    def test_it_is_not_one_of_the_owners_subagents(self):
+        self.login()
+        self.assertNotIn("browser-session", self.run_cmd("agent", "list")[1])
+        self.assertIn("0 of 6 active", self.run_cmd("status")[1])
+
+    def test_two_logins_are_merged_and_each_can_be_removed(self):
+        self.make_session()
+        self.make_session("www.example.org")
+        merged = json.loads(self.g.session_state_file().read_text(encoding="utf-8"))
+        self.assertEqual(sorted({c["domain"] for c in merged["cookies"]}), [".example.edu", ".example.org", "portal.example.edu", "www.example.org"])
+        text = self.agent_file().read_text(encoding="utf-8")
+        self.assertIn("https://portal.example.edu;https://www.example.org", text)
+        self.assertIn("Only for these exact sites: portal.example.edu, www.example.org.", text)
+        rc, out, _ = self.run_cmd("browser-session", "remove", self.HOST)
+        self.assertEqual(rc, 0)
+        self.assertFalse(self.g.session_state_file(self.HOST).exists())
+        self.assertNotIn("portal.example.edu", self.agent_file().read_text(encoding="utf-8"))
+        self.run_cmd("browser-session", "remove", "www.example.org")
+        self.assertFalse(self.agent_file().exists())                                       # no login left: no subagent, no merged file
+        self.assertFalse(self.g.session_state_file().exists())
+        self.assertIn("No saved logins", self.run_cmd("browser-session", "list")[1])
+
+    def test_expired_cookies_are_dropped(self):
+        self.make_session(expired=True)
+        merged = json.loads(self.g.session_state_file().read_text(encoding="utf-8"))
+        self.assertNotIn("old", [c["name"] for c in merged["cookies"]])
+        self.assertIn("sid", [c["name"] for c in merged["cookies"]])
+
+    # ---- check, list, status
+    def test_check_is_exact_and_read_only(self):
+        self.assertEqual(self.run_cmd("browser-session", "check", self.HOST)[1].strip(), "no")
+        self.make_session()
+        for host, expected in ((self.HOST, "yes (logged in today)"), ("https://%s/some/page" % self.HOST, "yes (logged in today)"), ("PORTAL.EXAMPLE.EDU", "yes (logged in today)"),
+                               ("example.edu", "no"), ("sub.portal.example.edu", "no"), ("evil-portal.example.edu", "no"), ("", "no")):
+            with self.subTest(host=host):
+                self.assertEqual(self.run_cmd("browser-session", "check", host)[1].strip(), expected)
+
+    def test_old_logins_are_flagged(self):
+        self.make_session(logged_in="2026-11-09T09:00:00")                                  # 22 days before the test clock
+        self.assertIn("(logged in 22 days ago, it may have expired)", self.run_cmd("browser-session", "check", self.HOST)[1])
+        self.assertIn("• %s - logged in 22 days ago (it may have expired: log in again)" % self.HOST, self.run_cmd("browser-session", "list")[1])
+        self.assertIn("Logins saved by you: %s (22 days ago, may have expired)." % self.HOST, self.run_cmd("status")[1])
+
+    def test_status_shows_nothing_without_logins(self):
+        self.assertNotIn("Logins saved by you", self.run_cmd("status")[1])
+
+    # ---- the doctor's check
+    def test_verify(self):
+        self.assertEqual(self.run_cmd("browser-session", "verify")[0], 0)
+        self.make_session()
+        self.assertEqual(self.run_cmd("browser-session", "verify")[1].strip(), "ok: 1 saved login(s)")
+        self.agent_file().write_text(self.agent_file().read_text(encoding="utf-8").replace("model: sonnet", "model: sonnet\ntools: Bash"), encoding="utf-8")
+        rc, out, _ = self.run_cmd("browser-session", "verify")
+        self.assertEqual(rc, 1)
+        self.assertIn("changed by hand or is out of date", out)
+        self.run_cmd("browser-session", "refresh")
+        self.assertEqual(self.run_cmd("browser-session", "verify")[0], 0)                  # refresh puts the generated file back
+        os.chmod(self.g.session_state_file(self.HOST), 0o644)
+        os.chmod(self.sessions(), 0o755)
+        out = self.run_cmd("browser-session", "verify")[1]
+        self.assertIn("can be read by other users (it must be mode 700)", out)
+        self.assertIn("state-%s.json can be read by other users" % self.HOST, out)
+
+    def test_refresh_repairs_a_folder_that_was_too_open(self):
+        self.make_session()
+        os.chmod(self.sessions(), 0o755)
+        self.run_cmd("browser-session", "refresh")
+        self.assertEqual(self.mode(self.sessions()), 0o700)
+
+    def test_verify_finds_a_stray_state_file_and_a_leftover_agent(self):
+        self.make_session()
+        self.g.write_private(self.sessions() / "state-stray.example.org.json", "{}")
+        self.assertIn("state-stray.example.org.json is not in the list of logins", self.run_cmd("browser-session", "verify")[1])
+        for path in self.sessions().glob("*.json"):
+            path.unlink()
+        self.assertIn("exists but there is no saved login", self.run_cmd("browser-session", "verify")[1])
+
+    # ---- routines
+    def routine(self, sites):
+        rc, out, err = self.run_cmd("routines", "add", "lessons", "--schedule", "daily 08:00", "--description", "Lessons report", "--browser", "--sites", sites,
+                                    stdin="Read the page and report.")
+        self.assertEqual(rc, 0, err)
+        return out
+
+    def test_a_routine_uses_the_session_only_for_the_sites_that_have_one(self):
+        self.make_session()
+        out = self.routine("%s,www.example.org" % self.HOST)
+        self.assertIn("Login: uses the session you saved by hand on %s" % self.HOST, out)
+        agent = json.loads(self.run_cmd("routine-meta", "lessons", "browser-agent")[1])["routine-browser"]
+        args = agent["mcpServers"][0]["playwright"]["args"]
+        self.assertEqual(args[args.index("--storage-state") + 1], "./.local/browser-sessions/state.json")
+        self.assertIn("--isolated", args)
+        self.assertEqual(args[args.index("--allowed-origins") + 1], "https://%s;https://www.example.org;http://www.example.org" % self.HOST)
+        self.assertEqual(agent["tools"], list(self.g.ROUTINE_BROWSER_TOOLS))                 # still the same four read-only tools
+        prompt = self.run_cmd("routine-meta", "lessons", "prompt")[1]
+        self.assertIn("The owner is already logged in on: %s" % self.HOST, prompt)
+        self.assertIn("NEVER type or submit anything", prompt)
+
+    def test_a_routine_without_a_saved_login_is_unchanged(self):
+        self.make_session("www.example.org")
+        out = self.routine(self.HOST)
+        self.assertNotIn("Login:", out)
+        agent = json.loads(self.run_cmd("routine-meta", "lessons", "browser-agent")[1])["routine-browser"]
+        args = agent["mcpServers"][0]["playwright"]["args"]
+        self.assertNotIn("--storage-state", args)
+        self.assertEqual(args[args.index("--allowed-origins") + 1], "https://%s;http://%s" % (self.HOST, self.HOST))
+        self.assertNotIn("already logged in", self.run_cmd("routine-meta", "lessons", "prompt")[1])
+
+
 class TestBrowserSites(Base):
     """The owner's robots.txt exception: empty by default, exact host, added only from a terminal, never for blocked sites."""
 
@@ -959,39 +1245,39 @@ class TestBrowserSites(Base):
 
     def test_empty_by_default_and_check_says_no(self):
         self.assertIn("No exceptions", self.run_cmd("browser-sites", "list")[1])
-        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "no")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "portal.example.edu")[1].strip(), "no")
         self.assertFalse(self.sites_file().exists())
 
     def test_the_bot_cannot_add_a_site(self):
         """Without a terminal (the bot's shell has none) adding is refused, whatever is typed."""
-        rc, _, err = self.run_cmd("browser-sites", "add", "unimap.unipi.it", stdin="unimap.unipi.it\n")
+        rc, _, err = self.run_cmd("browser-sites", "add", "portal.example.edu", stdin="portal.example.edu\n")
         self.assertEqual(rc, 2)
         self.assertIn("by the owner, in a terminal", err)
         self.assertFalse(self.sites_file().exists())
 
     def test_the_owner_adds_a_site_in_a_terminal_by_retyping_it(self):
-        rc, out, err = self.run_in_terminal("browser-sites", "add", "https://unimap.unipi.it/some/page?x=1", typed="unimap.unipi.it")
+        rc, out, err = self.run_in_terminal("browser-sites", "add", "https://portal.example.edu/some/page?x=1", typed="portal.example.edu")
         self.assertEqual(rc, 0, err)
         self.assertIn("the risk is yours", out)
         self.assertIn("still does not pretend to be a person", out)
-        self.assertEqual(self.sites_file().read_text(encoding="utf-8"), "unimap.unipi.it\n")
-        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "yes")
-        self.assertEqual(self.run_cmd("browser-sites", "check", "https://unimap.unipi.it/other")[1].strip(), "yes")
-        self.assertIn("• unimap.unipi.it", self.run_cmd("browser-sites", "list")[1])
+        self.assertEqual(self.sites_file().read_text(encoding="utf-8"), "portal.example.edu\n")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "portal.example.edu")[1].strip(), "yes")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "https://portal.example.edu/other")[1].strip(), "yes")
+        self.assertIn("• portal.example.edu", self.run_cmd("browser-sites", "list")[1])
         log = (self.root / ".local" / "logs" / "browser-sites.log").read_text(encoding="utf-8")
-        self.assertEqual(log.count("robots.txt exception used for unimap.unipi.it"), 2)             # every use is logged
+        self.assertEqual(log.count("robots.txt exception used for portal.example.edu"), 2)             # every use is logged
 
     def test_a_wrong_retyped_name_adds_nothing(self):
-        rc, _, err = self.run_in_terminal("browser-sites", "add", "unimap.unipi.it", typed="something-else.org")
+        rc, _, err = self.run_in_terminal("browser-sites", "add", "portal.example.edu", typed="something-else.org")
         self.assertEqual(rc, 2)
         self.assertIn("did not match", err)
         self.assertFalse(self.sites_file().exists())
 
     def test_matching_is_the_exact_host(self):
         self.sites_file().parent.mkdir(parents=True)
-        self.sites_file().write_text("# my exception\nunimap.unipi.it\n", encoding="utf-8")
-        for host, expected in (("unimap.unipi.it", "yes"), ("UNIMAP.UNIPI.IT", "yes"), ("www.unipi.it", "no"), ("unipi.it", "no"),
-                               ("evil-unimap.unipi.it", "no"), ("sub.unimap.unipi.it", "no"), ("unimap.unipi.it.evil.com", "no"), ("", "no")):
+        self.sites_file().write_text("# my exception\nportal.example.edu\n", encoding="utf-8")
+        for host, expected in (("portal.example.edu", "yes"), ("PORTAL.EXAMPLE.EDU", "yes"), ("www.example.edu", "no"), ("example.edu", "no"),
+                               ("evil-portal.example.edu", "no"), ("sub.portal.example.edu", "no"), ("portal.example.edu.evil.com", "no"), ("", "no")):
             with self.subTest(host=host):
                 self.assertEqual(self.run_cmd("browser-sites", "check", host)[1].strip(), expected)
 
@@ -1009,11 +1295,11 @@ class TestBrowserSites(Base):
 
     def test_remove_tightens_and_works_anywhere(self):
         self.sites_file().parent.mkdir(parents=True)
-        self.sites_file().write_text("unimap.unipi.it\nwww.example.org\n", encoding="utf-8")
-        rc, out, _ = self.run_cmd("browser-sites", "remove", "unimap.unipi.it")
+        self.sites_file().write_text("portal.example.edu\nwww.example.org\n", encoding="utf-8")
+        rc, out, _ = self.run_cmd("browser-sites", "remove", "portal.example.edu")
         self.assertEqual(rc, 0)
         self.assertIn("respected there again", out)
-        self.assertEqual(self.run_cmd("browser-sites", "check", "unimap.unipi.it")[1].strip(), "no")
+        self.assertEqual(self.run_cmd("browser-sites", "check", "portal.example.edu")[1].strip(), "no")
         self.assertEqual(self.run_cmd("browser-sites", "check", "www.example.org")[1].strip(), "yes")
         self.assertEqual(self.run_cmd("browser-sites", "remove", "nope.example.org")[0], 1)
 
@@ -1027,11 +1313,11 @@ class TestBrowserRoutine(Base):
                             stdin=self.TASK if prompt is None else prompt)
 
     def test_create_list_show(self):
-        rc, out, _ = self.add("lessons", "--browser", "--sites", "unimap.unipi.it,www.example.org")
+        rc, out, _ = self.add("lessons", "--browser", "--sites", "portal.example.edu,www.example.org")
         self.assertEqual(rc, 0)
         self.assertIn("Tools: browser, read-only", out)
-        self.assertIn("only on: unimap.unipi.it, www.example.org", out)
-        self.assertIn("[browser: unimap.unipi.it, www.example.org]", self.run_cmd("routines", "list")[1])
+        self.assertIn("only on: portal.example.edu, www.example.org", out)
+        self.assertIn("[browser: portal.example.edu, www.example.org]", self.run_cmd("routines", "list")[1])
         self.assertEqual(self.run_cmd("routine-meta", "lessons", "browser")[1].strip(), "yes")
         self.assertEqual(self.run_cmd("routine-meta", "lessons", "tools")[1].split(), self.BROWSER_TOOLS)
         self.assertEqual(self.g.get_routine("lessons")["tools"], [])
@@ -1039,19 +1325,19 @@ class TestBrowserRoutine(Base):
         self.assertEqual(self.run_cmd("routine-meta", "plain", "browser")[1].strip(), "no")
 
     def test_the_prompt_names_the_sites_and_the_exception_only_comes_from_the_owners_list(self):
-        self.add("lessons", "--browser", "--sites", "unimap.unipi.it,www.example.org")
+        self.add("lessons", "--browser", "--sites", "portal.example.edu,www.example.org")
         prompt = self.run_cmd("routine-meta", "lessons", "prompt")[1]
-        self.assertIn("ONLY these sites: unimap.unipi.it, www.example.org", prompt)
+        self.assertIn("ONLY these sites: portal.example.edu, www.example.org", prompt)
         self.assertIn("never try to get around it", prompt)
         self.assertNotIn("skip ONLY the robots.txt step", prompt)                  # nothing allowed yet
         (self.root / ".local").mkdir(exist_ok=True)
-        (self.root / ".local" / "browser-sites.txt").write_text("unimap.unipi.it\nsomething-else.org\n", encoding="utf-8")
+        (self.root / ".local" / "browser-sites.txt").write_text("portal.example.edu\nsomething-else.org\n", encoding="utf-8")
         prompt = self.run_cmd("routine-meta", "lessons", "prompt")[1]
-        self.assertIn("skip ONLY the robots.txt step: unimap.unipi.it.", prompt)   # only the routine's site that the owner allowed
+        self.assertIn("skip ONLY the robots.txt step: portal.example.edu.", prompt)   # only the routine's site that the owner allowed
         self.assertNotIn("something-else.org", prompt)
 
     def test_inline_agent_is_read_only_isolated_and_limited_to_the_sites(self):
-        self.add("lessons", "--browser", "--sites", "unimap.unipi.it", "--model", "haiku")
+        self.add("lessons", "--browser", "--sites", "portal.example.edu", "--model", "haiku")
         agent = json.loads(self.run_cmd("routine-meta", "lessons", "browser-agent")[1])["routine-browser"]
         self.assertEqual(agent["tools"], self.BROWSER_TOOLS)
         self.assertEqual(agent["model"], "haiku")
@@ -1059,7 +1345,7 @@ class TestBrowserRoutine(Base):
         args = agent["mcpServers"][0]["playwright"]["args"]
         self.assertIn("--isolated", args)                                          # in-memory profile: nothing saved, no clash with the bot's browser
         self.assertNotIn("--user-data-dir", args)
-        self.assertEqual(args[args.index("--allowed-origins") + 1], "https://unimap.unipi.it;http://unimap.unipi.it")
+        self.assertEqual(args[args.index("--allowed-origins") + 1], "https://portal.example.edu;http://portal.example.edu")
         self.assertIn("--headless", args)
         self.assertIn("./playwright-mcp.config.json", args)                         # the block list of banks and payments stays in force
 
