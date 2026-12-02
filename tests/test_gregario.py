@@ -895,7 +895,7 @@ class TestOnceReminder(Base):
         self.at("2026-12-03T15:10:00")
         self.assertEqual(self.made_calls(), ["dentist"])                                  # never twice
 
-    def test_a_failed_send_stays_and_is_tried_again_until_the_grace_period_ends(self):
+    def test_a_failed_fixed_message_is_tried_again_up_to_three_times(self):
         self.add()
         os.environ["STUB_EXIT"] = "1"
         try:
@@ -905,9 +905,50 @@ class TestOnceReminder(Base):
             os.environ.pop("STUB_EXIT")
         self.assertEqual(self.made_calls(), ["dentist", "dentist"])
         self.assertIn("dentist", self.run_cmd("routines", "list")[1])
-        self.at("2026-12-03T15:15:00")                                                    # now the stub works
+        self.at("2026-12-03T15:15:00")                                                    # the third attempt works
         self.assertEqual(self.made_calls(), ["dentist", "dentist", "dentist"])
         self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_a_fixed_message_that_keeps_failing_stops_after_three_and_is_announced_as_missed(self):
+        self.add()
+        os.environ["STUB_EXIT"] = "1"
+        try:
+            for minute in ("05", "10", "15", "20", "25", "30"):
+                self.at("2026-12-03T15:%s:00" % minute)
+        finally:
+            os.environ.pop("STUB_EXIT")
+        self.assertEqual(self.made_calls(), ["dentist"] * 3)                              # three attempts, not one every 5 minutes
+        self.assertIn("dentist", self.run_cmd("routines", "list")[1])                     # still visible
+        self.at("2026-12-03T22:30:00")                                                    # after the grace period the owner is told
+        self.assertEqual(self.made_calls()[-1], "dentist --missed")
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
+
+    def test_an_ai_one_time_routine_gets_a_single_attempt(self):
+        rc, _, err = self.run_cmd("routines", "add", "ai-once", "--schedule", "once 2026-12-03 15:00", "--description", "Look something up", stdin="Search the web and tell me one fact.")
+        self.assertEqual(rc, 0, err)
+        os.environ["STUB_EXIT"] = "1"
+        try:
+            for minute in ("05", "10", "15", "20", "25", "30", "35", "40"):
+                self.at("2026-12-03T15:%s:00" % minute)
+        finally:
+            os.environ.pop("STUB_EXIT")
+        self.assertEqual(self.made_calls(), ["ai-once"])                                  # one unattended Claude run, never one every 5 minutes
+        self.assertIn("ai-once", self.run_cmd("routines", "list")[1])
+        self.at("2026-12-03T22:30:00")
+        self.assertEqual(self.made_calls(), ["ai-once", "ai-once --missed"])
+
+    def test_changing_the_time_gives_new_attempts(self):
+        self.add()
+        os.environ["STUB_EXIT"] = "1"
+        try:
+            for minute in ("05", "10", "15", "20"):
+                self.at("2026-12-03T15:%s:00" % minute)
+            self.assertEqual(len(self.made_calls()), 3)
+            self.run_cmd("routines", "edit", "dentist", "--schedule", "once 2026-12-03 16:00")
+            self.at("2026-12-03T16:05:00")
+        finally:
+            os.environ.pop("STUB_EXIT")
+        self.assertEqual(len(self.made_calls()), 4)
 
     def test_a_missed_reminder_is_announced_once_and_deleted(self):
         self.add()
@@ -918,13 +959,27 @@ class TestOnceReminder(Base):
         self.at("2026-12-03T22:35:00")
         self.assertEqual(self.made_calls(), ["dentist --missed"])
 
-    def test_paused_reminders_are_skipped_and_deleted(self):
+    def test_a_pause_never_deletes_a_reminder(self):
         self.add()
         self.run_cmd("pause")
         self.at("2026-12-03T15:05:00")
+        self.at("2026-12-03T15:10:00")
         self.assertEqual(self.made_calls(), [])
+        self.assertIn("dentist", self.run_cmd("routines", "list")[1])                     # still there
+        self.run_cmd("resume")
+        self.at("2026-12-03T15:20:00")                                                    # resumed within the grace period: sent late
+        self.assertEqual(self.made_calls(), ["dentist"])
         self.assertIn("No routines", self.run_cmd("routines", "list")[1])
-        self.assertEqual(self.g.last_run("dentist")["status"], "skipped")                 # the run log keeps the trace
+
+    def test_resuming_after_the_grace_period_announces_the_missed_reminder(self):
+        self.add()
+        self.run_cmd("pause")
+        self.at("2026-12-03T23:00:00")
+        self.assertEqual(self.made_calls(), [])
+        self.run_cmd("resume")
+        self.at("2026-12-03T23:05:00")
+        self.assertEqual(self.made_calls(), ["dentist --missed"])
+        self.assertIn("No routines", self.run_cmd("routines", "list")[1])
 
     def test_a_disabled_one_waits_until_it_is_past_and_then_goes(self):
         self.add()

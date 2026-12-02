@@ -565,6 +565,8 @@ SCHEDULE_HELP = ("Allowed formats: 'daily 08:30', 'weekly mon 09:00' (several da
                  "'once 2026-12-24 09:00' (one time only, within about a year). Never more than once an hour.")
 ONCE_MAX_DAYS = 400                                  # a one-time routine must be within about a year
 ONCE_GRACE = dt.timedelta(hours=6)                   # a one-time reminder missed by less than this is still sent late
+ONCE_TRIES_FIXED = 3                                 # a fixed message is cheap: up to 3 attempts
+ONCE_TRIES_AI = 1                                    # an AI run is not: one attempt only (a failure is reported, never retried unattended)
 ROUTINE_PREAMBLE = (
     "You are Gregario, the owner's personal assistant. You are running an automatic routine: nobody is there to answer you.\n"
     "Rules: write in the language of the routine task below (unless a language is requested at the end), as plain text suitable "
@@ -2201,8 +2203,21 @@ def run_routine_process(ident: str, missed: bool = False):
     return "ok" if proc.returncode == 0 else "error"
 
 
+def once_tries_path(ident: str) -> Path:
+    return state_dir() / ("once-%s.json" % re.sub(r"[^a-z0-9-]", "", ident))
+
+
+def once_tries(ident: str, when: dt.datetime) -> int:
+    """How many times this one-time routine was already started for this exact time (editing the time starts again from zero)."""
+    try:
+        data = json.loads(once_tries_path(ident).read_text(encoding="utf-8"))
+        return int(data["tries"]) if data.get("for") == when.isoformat(timespec="minutes") else 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
 def delete_routine_files(ident: str) -> None:
-    for path in (routines_dir() / (ident + ".json"), marker_path(ident)):
+    for path in (routines_dir() / (ident + ".json"), marker_path(ident), once_tries_path(ident)):
         try:
             path.unlink()
         except FileNotFoundError:
@@ -2220,22 +2235,23 @@ def handle_once(routine: dict, parsed: dict, moment: dt.datetime, paused: bool) 
     if moment < when:
         return
     if paused:
-        log_run(ident, "skipped", "paused")
-        print("%s: skipped (paused), deleted" % ident)
-        delete_routine_files(ident)
-        return
+        return                                           # kept: after /resume it is sent (or announced as missed) - a pause never deletes a reminder
     if expired:
         print("%s: missed (due %s), telling the owner" % (ident, fmt(when)))
         run_routine_process(ident, missed=True)
         log_run(ident, "skipped", "missed: the computer was off")
         delete_routine_files(ident)
         return
-    print("%s: starting (scheduled for %s)" % (ident, fmt(when)))
+    tries, limit = once_tries(ident, when), ONCE_TRIES_FIXED if routine.get("kind") == "fixed" else ONCE_TRIES_AI
+    if tries >= limit:
+        return                                           # already tried the allowed number of times: it stays visible until the grace period ends,
+                                                         # then the owner is told it was missed (and the failure alert has already gone out)
+    atomic_write(once_tries_path(ident), json.dumps({"for": when.isoformat(timespec="minutes"), "tries": tries + 1}))   # before starting, like the markers
+    print("%s: starting (scheduled for %s, attempt %d of %d)" % (ident, fmt(when), tries + 1, limit))
     result = run_routine_process(ident)
     print("%s: %s" % (ident, result))
     if result == "ok":
         delete_routine_files(ident)                      # sent: it is done and its place is free
-    # on an error it stays, so the next check tries again until the grace period ends (the alert is limited to one every 6 hours)
 
 
 def cmd_tick(_args) -> int:

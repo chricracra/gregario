@@ -33,7 +33,8 @@ A routine is a data file; the scheduler runs it by itself, without you, and the 
   (it says "nothing new" instead). The preview shows how many memory entries it will use. Each run is a full Claude run: keep it weekly.
 - **One-time reminders** ("remind me on Thursday at 3 pm to call the dentist"): first run `date '+%Y-%m-%d %H:%M %A'` to know today, work out the exact
   date, and use `--schedule "once YYYY-MM-DD HH:MM" --message "<text>"`. Show the exact date and time in the preview. After it is sent the reminder is
-  deleted (its place is free again); if the computer was off for more than 6 hours the owner gets a "missed reminder" message instead.
+  deleted (its place is free again); if the computer was off or the routines were paused for more than 6 hours the owner gets a "missed reminder" message
+  instead. A fixed message is retried up to 3 times if sending fails; a one-time routine with a prompt (AI) is tried once only.
 - List: `scripts/gregario.sh routines list`. Detail: `routines show <name>`. Edit: `routines edit <name> [--schedule ...]
   [--description ...] [--tools ...] [--model ...] [--message ...] [--prompt-stdin]`. Deletion: `routines remove <name>`.
   Suspend one: `routines disable <name>`, re-enable it: `routines enable <name>`. Before editing or deleting say what you will change.
