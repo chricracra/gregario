@@ -4,7 +4,7 @@
 #
 #   --check          diagnosis only (like scripts/doctor.sh)
 #   --dry-run        shows what it would do, without doing anything
-#   --yes            answers yes to the questions (you still enter the bot token and do the login and the pairing yourself)
+#   --yes            answers yes to the installation questions, NOT to the routines, command menu and first start (those you answer)
 #   --skip-browser   does not install Playwright and Chromium     --skip-plugin  does not install the Telegram plugin
 #   --skip-voice     does not offer voice transcription
 #
@@ -46,6 +46,12 @@ ask() {   # ask "question": returns 0 if the answer is yes
   [ -t 0 ] || return 1
   local answer; read -r -p "$1 [y/N] " answer
   [[ "$answer" =~ ^[yYsS] ]]    # y or Y (the Italian s for "sì" also works)
+}
+ask_always() {   # like ask, but --yes never answers for you: for what keeps acting by itself (routines) or talks to Telegram (menu)
+  if [ "$DRY" -eq 1 ]; then echo "[dry run] I would ask you (even with --yes): $1"; return 0; fi
+  [ -t 0 ] || return 1
+  local answer; read -r -p "$1 [y/N] " answer
+  [[ "$answer" =~ ^[yYsS] ]]
 }
 tty_ok() { [ -t 0 ] && [ -t 1 ]; }     # true in a real terminal, where a person can type
 pause_until_done() {   # pause_until_done "<what you do>": waits for the owner in a terminal; false when nobody can answer
@@ -298,7 +304,7 @@ case "$OS" in
     if [ -f "$HOME/Library/LaunchAgents/com.gregario.tick.plist" ]; then routines_installed=1; fi
     if [ "$routines_installed" -eq 1 ]; then
       echo "ok: the automatic routines are already installed"
-    elif ask "Install the automatic routines (the 8 o'clock routine and the 5-minute check; you can remove them later)?"; then
+    elif ask_always "Install the automatic routines (the 8 o'clock routine and the 5-minute check; you can remove them later)?"; then
       act "$ROOT/scripts/install-launchd.sh" install
       act "$ROOT/scripts/install-launchd.sh" install tick
     else
@@ -311,7 +317,7 @@ case "$OS" in
       echo "crontab is missing: install it yourself (sudo apt-get install -y cron), then run deploy/install-cron.sh"
     elif grep -q '# gregario-tick' <<<"$crontab_text"; then
       echo "ok: the automatic routines are already installed"
-    elif ask "Install the automatic routines (the 8 o'clock routine and the 5-minute check; you can remove them later)?"; then
+    elif ask_always "Install the automatic routines (the 8 o'clock routine and the 5-minute check; you can remove them later)?"; then
       act "$ROOT/deploy/install-cron.sh"
     else
       echo "skipped: deploy/install-cron.sh"
@@ -323,7 +329,7 @@ token_now=""
 if [ -z "$token_now" ] && [ "$DRY" -eq 0 ]; then
   echo "No bot token yet: the command menu and the first start wait until it is in .env."
 else
-  if ask "Put the command menu (info, pause, resume, new) on Telegram?"; then
+  if ask_always "Put the command menu (info, pause, resume, new) on Telegram?"; then
     act "$ROOT/scripts/set-telegram-commands.sh"
   else
     echo "skipped: scripts/set-telegram-commands.sh"

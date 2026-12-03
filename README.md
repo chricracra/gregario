@@ -67,7 +67,8 @@ For development: git and gitleaks. Windows is not supported natively (see [Windo
 
 ## Installation
 **The easy way, on every system:** get the code (`git clone <this-repo> gregario && cd gregario`) and run `scripts/setup.sh`. It is guided, asks before installing
-anything, can be re-run (it skips what is done) and `--dry-run` shows what it would do without doing anything. In order, it:
+anything, can be re-run (it skips what is done) and `--dry-run` shows what it would do without doing anything. `--yes` answers yes to the installation questions,
+but never to the ones about what keeps acting by itself (the automatic routines, the command menu, the first start): those you answer. In order, it:
 1. checks the programs: on a **Mac** it offers Homebrew; on **Ubuntu or WSL2** it prints **one `sudo` command** for the system packages, waits while you run it in another window and checks again;
    Node.js and Bun go in your home folder (`~/.local`, no `sudo`, downloads checked with SHA256);
 2. installs **Claude Code** with the official installer if it is missing, and opens `claude` for the **login** and the **folder trust prompt**;

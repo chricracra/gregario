@@ -244,6 +244,45 @@ class TestSetupLinux(SetupPlatformBase):
         self.assertIn("[dry run] would run: %s/scripts/set-telegram-commands.sh" % self.root, out)
         self.assertIn("[dry run] I would offer to start the bot now (scripts/bot.sh)", out)
 
+    def test_dry_run_says_that_yes_does_not_answer_for_you(self):
+        out = self.finish_run(extra_fakes=("crontab",))
+        self.assertIn("[dry run] I would ask you (even with --yes): Install the automatic routines", out)
+        self.assertIn("[dry run] I would ask you (even with --yes): Put the command menu", out)
+
+    CRONTAB_STUB = ('echo "$*" >> "$HOME/crontab.calls"\n'
+                    'if [ "$1" = "-l" ]; then cat "$HOME/crontab.written" 2>/dev/null; exit 0; fi\n'
+                    'if [ "$1" = "-" ]; then cat > "$HOME/crontab.written"; fi')
+
+    def test_yes_never_installs_the_routines_or_the_menu(self):
+        """--yes answers the installation questions, not the ones about what keeps acting by itself: without a person to answer, they are skipped."""
+        (self.root / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:ABCdefGhI-jkl_MNO\n", encoding="utf-8")
+        self.trusted_and_logged_in()
+        result = self.run_setup("--yes", *SKIPS, fakes=LINUX_PROGRAMS + ("node", "bun"), stubs={"claude": CLAUDE_STUB, "crontab": self.CRONTAB_STUB})
+        out = result.stdout
+        self.assertEqual(result.returncode, 0, out + result.stderr)
+        self.assertIn("skipped: deploy/install-cron.sh", out)
+        self.assertIn("skipped: scripts/set-telegram-commands.sh", out)
+        self.assertIn("skipped: the first start is  scripts/bot.sh", out)
+        calls = (self.home / "crontab.calls")
+        self.assertFalse((self.home / "crontab.written").exists(), "nothing was written to the crontab")
+        self.assertNotIn("-", calls.read_text(encoding="utf-8").split() if calls.exists() else [])
+
+    def test_a_person_who_answers_yes_gets_the_routines(self):
+        (self.root / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:ABCdefGhI-jkl_MNO\n", encoding="utf-8")
+        self.trusted_and_logged_in()
+        jail = make_jail(self.base, fakes=LINUX_PROGRAMS + ("node", "bun"), stubs={"claude": CLAUDE_STUB, "crontab": self.CRONTAB_STUB}, name="jail-routines")
+        env = dict(os.environ, PATH=str(jail), GREGARIO_PATH_EXACT="1", GREGARIO_OS="Linux", HOME=str(self.home))
+        env.pop("GREGARIO_ROOT", None)
+        code, out = run_in_terminal([str(self.root / "scripts" / "setup.sh"), "--yes", *SKIPS], self.root, env, [
+            ("you can remove them later)? [y/N] ", "y\n"),
+            ("on Telegram? [y/N] ", "n\n"),
+        ])
+        self.assertEqual(code, 0, out)
+        written = (self.home / "crontab.written").read_text(encoding="utf-8")
+        self.assertIn("# gregario-tick", written)
+        self.assertIn("# gregario-morning", written)
+        self.assertIn("skipped: scripts/set-telegram-commands.sh", out)
+
     def test_step_8_knows_what_is_already_done(self):
         (self.root / ".local" / "telegram").mkdir(parents=True)
         (self.root / ".local" / "telegram" / "access.json").write_text('{"allowFrom": ["1"]}', encoding="utf-8")
